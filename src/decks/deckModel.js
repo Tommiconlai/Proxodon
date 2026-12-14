@@ -7,6 +7,7 @@
 
 import { parseCardList, deckLine, MAX_LINES, TOO_MANY_LINES } from '../utils/scryfall.js';
 import { ROLES, LAND_FORMATS, COST_KINDS } from './landAnalysis.js';
+import { FAST_MANA_GC } from './powerRules.js';
 import { FORMATS, LEGAL_FORMATS, TEAM_FORMATS, formatRules, formatLabel, leaderNoun } from './formats.js';
 
 export { FORMATS, formatRules, formatLabel };
@@ -503,8 +504,9 @@ const sorter = (sort) => (sort === 'name' ? byName : byMvName);
 export const commanderRows = (deck) => deck.cards.filter((r) => r.board === 'main' && r.commander);
 
 // Commander bracket. Sul mazzo: 1-5 = scelto a mano, 0 = spento, assente = automatico; altri valori (file, copie
-// altrui) contano come assente. Automatico: nessun Game Changer = 2, da 1 a 3 = 3, 4 o più = 4 (1 e 5 solo a mano).
-export const BRACKETS = ['Exhibition', 'Core', 'Upgraded', 'Optimized', 'cEDH'];
+// altrui) contano come assente. Automatico dai Game Changer (regole del 14 dicembre 2026): nessuno = 2, da 1 a 3 = 3,
+// da 4 a 6 = 4, 7 o più = 5; i fast mana portano almeno a 4, più di 3 a 5 (1 solo a mano).
+export const BRACKETS = ['Exhibition', 'Battlecruiser', 'Clash', 'High-Power', 'Unlimited'];
 const okBracket = (b) => Number.isInteger(b) && b >= 0 && b <= 5;
 export const bracketField = (b) => (okBracket(b) ? { bracket: b } : {});
 // Analisi delle terre (LandAnalysis), solo sul mazzo privato: override per nome della carta (ruolo, mana prodotto, peso
@@ -529,9 +531,15 @@ export function cleanLandAnalysis(x) {
   };
 }
 export const landField = (x) => { const c = cleanLandAnalysis(x); return c ? { landAnalysis: c } : {}; };
-// Game Changer distinti tra mazzo e comandante: side e maybeboard non contano.
-export const gameChangers = (d) => new Set(d.cards.filter((r) => r.board === 'main' && r.card.gc).map((r) => r.card.oid)).size;
-export const autoBracket = (d) => { const n = gameChangers(d); return n === 0 ? 2 : n <= 3 ? 3 : 4; };
+// Game Changer distinti tra mazzo e comandante, [tutti, fast mana]: side e maybeboard non contano.
+export const gameChangers = (d) => {
+  const gc = [...new Map(d.cards.filter((r) => r.board === 'main' && r.card.gc).map((r) => [r.card.oid, r.card.name])).values()];
+  return [gc.length, gc.filter((name) => FAST_MANA_GC.includes(name)).length];
+};
+export const autoBracket = (d) => {
+  const [n, fast] = gameChangers(d);
+  return n === 0 ? 2 : n > 6 || fast > 3 ? 5 : n > 3 || fast > 0 ? 4 : 3;
+};
 // Bracket da mostrare: solo nei mazzi Commander, null se spento.
 export const deckBracket = (d) => (d.format !== 'commander' || d.bracket === 0 ? null
   : okBracket(d.bracket) ? d.bracket : autoBracket(d));

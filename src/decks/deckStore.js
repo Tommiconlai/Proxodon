@@ -10,7 +10,7 @@ import {
 import { db } from './firebase';
 import {
   searchTerms, contentSig, deckTags, deckCover, cleanCards, cleanHelp, cleanReply, cleanPublicDeck, cleanIndex, indexFields, rid, bracketField, cleanProfile,
-  landField,
+  landField, deckBracket,
 } from './deckModel';
 
 const decksCol = (uid) => collection(db, 'users', uid, 'decks');
@@ -87,15 +87,15 @@ const publish = async (uid, d, f) => {
   await setDoc(doc(publicCol, d.id), { ...pub, ...f, uid, ...(owner !== undefined && { owner }), ...common }, { merge: true });
   return writeIndex(uid, d, owner, common);
 };
-// Mazzi pubblici di prima dell'indice (o di prima del bracket nell'indice): il proprietario aprendo My decks scrive la
-// voce che manca o è vecchia (una lettura per mazzo pubblico, una volta per sessione). I mazzi di chi non
-// riapre l'app restano fuori dall'indice (o senza bracket sul riquadro).
+// Mazzi pubblici di prima dell'indice (o col bracket assente o non più giusto, es. regole dei bracket cambiate): il
+// proprietario aprendo My decks scrive la voce che manca o è vecchia (una lettura per mazzo pubblico, una volta per
+// sessione). I mazzi di chi non riapre l'app restano fuori dall'indice (o col bracket vecchio sul riquadro).
 const indexed = new Set();
 export function ensureIndexed(uid, decks) {
   decks.filter((d) => d.public && !indexed.has(d.id)).forEach((d) => {
     indexed.add(d.id);
     getDoc(doc(indexCol, d.id))
-      .then(async (s) => { if (!s.exists() || !('bracket' in s.data())) await writeIndex(uid, d, await ownerOf(uid), commonOf(d)); })
+      .then(async (s) => { if (!s.exists() || s.data().bracket !== deckBracket(d)) await writeIndex(uid, d, await ownerOf(uid), commonOf(d)); })
       .catch(() => {}); // offline o regole vecchie: si riprova alla prossima sessione (non a ogni aggiornamento)
   });
 }

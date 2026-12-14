@@ -49,7 +49,7 @@ function useCombos(on) {
 
 // Quadrante da 0 a 10: da 150° a 390°, 24° per punto. Le fasce hanno il nome accanto: il colore è il gradiente del sito.
 const CX = 200, CY = 160, R = 130;
-const RAMP = ['#00B8D9', '#4F8DF0', '#AB61ED', '#E044BE', '#FF2E96'];
+const RAMP = ['#00B8D9', '#4F8DF0', '#AB61ED', '#FF2E96'];
 const ZONES = TIERS.map((t, i) => ({ ...t, to: TIERS[i + 1]?.from ?? 10, color: RAMP[i] }));
 const pt = (v, r) => {
   const a = ((150 + v * 24) * Math.PI) / 180;
@@ -61,7 +61,7 @@ const tick = (v) => `M${pt(v, R - 15)}L${pt(v, R + 15)}`;
 function Gauge({ P, tier, ruleMin }) {
   const rule = ruleMin > 2 ? TIERS.find((t) => t.value === ruleMin) : null;
   const [rx, ry] = rule ? pt(rule.from, R + 20) : [];
-  const right = rule?.from > 5; // a destra del centro l'etichetta va verso l'esterno dall'altra parte
+  const right = rule?.from >= 5; // dal centro in poi l'etichetta va a destra: a sinistra c'è il nome della fascia B3
   return (
     <svg viewBox="0 0 400 244" className="power-gauge" role="img"
       aria-label={`Gauge from 0 to 10: power index ${f2(P)}, tier ${tier.name}.${rule ? ` Rules minimum marked at the start of ${rule.name}.` : ''}`}>
@@ -155,8 +155,8 @@ function Rules({ r, deck, brackets }) {
           </li>
         ))}
       </ul>
-      {r.rules.earlyCombo && r.declared.value < 4 && (
-        <Warn>Early two-card combo: Bracket 3 allows two-card combos only if they do not end the game in the first turns.</Warn>
+      {r.rules.extraTurns.length === 1 && r.declared.value < 4 && (
+        <Warn>One extra-turn card ({r.rules.extraTurns[0].name}) is fine up to Bracket 3, unless you plan to recur it: then it is Bracket 4.</Warn>
       )}
       {brackets && pillDisagrees(pill, r.declared.value) && (
         <Warn>The pill by the deck name says Bracket {pill}{deck.bracket == null ? ': it counts Game Changers only.' : ', set by hand.'}</Warn>

@@ -1,18 +1,24 @@
 /**
  * Calcolatore di potenza: tutto ciò che cambia nel tempo sta qui, il calcolo in powerAnalysis.js.
- * Liste fisse, combo note, fasce e regole ufficiali dei bracket (Wizards, aggiornate a novembre 2026).
+ * Liste fisse, combo note, fasce e regole ufficiali dei bracket (Wizards, aggiornate al 14 dicembre 2026).
  */
 
-// Usata solo se manca il dato game_changer di Scryfall (53 carte, novembre 2026).
+// Usata solo se manca il dato game_changer di Scryfall (59 carte, 14 dicembre 2026).
 export const GAME_CHANGERS = [
-  'Ad Nauseam', 'Ancient Tomb', 'Aura Shards', 'Biorhythm', "Bolas's Citadel", 'Braids, Cabal Minion', 'Chrome Mox', 'Coalition Victory',
-  'Consecrated Sphinx', 'Crop Rotation', 'Cyclonic Rift', 'Demonic Tutor', 'Drannith Magistrate', 'Enlightened Tutor', 'Farewell',
-  'Field of the Dead', 'Fierce Guardianship', 'Force of Will', "Gaea's Cradle", 'Gamble', 'Gifts Ungiven', 'Glacial Chasm',
-  'Grand Arbiter Augustin IV', 'Grim Monolith', 'Humility', 'Imperial Seal', 'Intuition', "Jeska's Will", "Lion's Eye Diamond", 'Mana Vault',
-  "Mishra's Workshop", 'Mox Diamond', 'Mystical Tutor', 'Narset, Parter of Veils', 'Natural Order', 'Necropotence', 'Notion Thief',
-  'Opposition Agent', 'Orcish Bowmasters', 'Panoptic Mirror', 'Rhystic Study', 'Seedborn Muse', "Serra's Sanctum", 'Smothering Tithe',
-  'Survival of the Fittest', "Teferi's Protection", 'Tergrid, God of Fright', "Thassa's Oracle", 'The One Ring',
-  'The Tabernacle at Pendrell Vale', 'Underworld Breach', 'Vampiric Tutor', 'Worldly Tutor',
+  'Ad Nauseam', 'Ancient Tomb', 'Aura Shards', "Bolas's Citadel", 'Braids, Cabal Minion', 'Chrome Mox', 'Crop Rotation', 'Cyclonic Rift',
+  'Demonic Consultation', 'Demonic Tutor', 'Displacer Kitten', 'Drannith Magistrate', 'Enlightened Tutor', 'Entomb', 'Farewell',
+  'Field of the Dead', 'Fierce Guardianship', 'Force of Will', "Gaea's Cradle", 'Gamble', 'Gemstone Caverns', 'Gifts Ungiven', 'Glacial Chasm',
+  'Grand Arbiter Augustin IV', 'Grim Monolith', 'Griselbrand', 'Humility', 'Imperial Seal', 'Intuition', "Jeska's Will", "Lion's Eye Diamond",
+  'Mana Drain', 'Mana Vault', "Mishra's Workshop", 'Mox Amber', 'Mox Diamond', 'Mox Opal', 'Mystical Tutor', 'Narset, Parter of Veils',
+  'Natural Order', 'Necropotence', 'Notion Thief', 'Opposition Agent', 'Orcish Bowmasters', 'Rhystic Study', 'Seedborn Muse', "Serra's Sanctum",
+  'Smothering Tithe', 'Survival of the Fittest', 'Sylvan Primordial', 'Tainted Pact', "Teferi's Protection", 'Tergrid, God of Fright',
+  "Thassa's Oracle", 'The One Ring', 'The Tabernacle at Pendrell Vale', 'Underworld Breach', 'Vampiric Tutor', 'Worldly Tutor',
+];
+
+// Game Changer della categoria Permanent Fast Mana: nessuno in B3, al massimo 3 in B4.
+export const FAST_MANA_GC = [
+  'Ancient Tomb', 'Chrome Mox', "Gaea's Cradle", 'Gemstone Caverns', 'Grim Monolith', "Lion's Eye Diamond", 'Mana Vault', "Mishra's Workshop",
+  'Mox Amber', 'Mox Diamond', 'Mox Opal', "Serra's Sanctum",
 ];
 
 // Fast mana che le regole sul testo non vedono (terre, o carte che rendono più mana di quanto costano).
@@ -84,11 +90,11 @@ export const WIN_LABEL = {
 };
 
 // Fasce dell'indice: from = da quel valore in su, value = per il confronto con le regole, label = sul quadrante.
+// B4 parte da 5: dal 14 dicembre 2026 prende i "B3.5", la vecchia fascia B3+.
 export const TIERS = [
   { id: 'casual', name: 'Casual', label: 'B1–2', from: 0, value: 2 },
   { id: 'b3', name: 'B3', label: 'B3', from: 3, value: 3 },
-  { id: 'b3plus', name: 'B3+', label: 'B3+', from: 5, value: 3.5 },
-  { id: 'b4', name: 'B4', label: 'B4', from: 7, value: 4 },
+  { id: 'b4', name: 'B4', label: 'B4', from: 5, value: 4 },
   { id: 'b5', name: 'B5', label: 'B5', from: 8.5, value: 5 },
 ];
 // Sul valore a due decimali, quello che si vede: un 2.996 mostrato 3.00 è già B3.
@@ -100,11 +106,16 @@ export const tierOf = (p) => {
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
 // Regole ufficiali: una riga per condizione, min = il bracket minimo se scatta, items = le carte che la fanno scattare.
-export const ruleChecks = ({ gameChangers, twoCardCombos, mld, extraTurns }) => [
-  { id: 'gc', on: gameChangers.length > 0, min: gameChangers.length > 3 ? 4 : 3, text: plural(gameChangers.length, 'Game Changer'),
-    off: 'No Game Changers', items: gameChangers.map((c) => c.name) },
-  { id: 'combo', on: twoCardCombos.length > 0, min: 3, text: plural(twoCardCombos.length, 'two-card combo'),
+// Game Changer fino a 3 in B3 (nessuno fast mana), fino a 6 in B4 (al massimo 3 fast mana). Combo a due carte e più di
+// una carta con turni extra da B4, land denial di massa solo in B5. B1 e B2 hanno le stesse regole: le separa solo il gioco.
+export const ruleChecks = ({ gameChangers, fastGameChangers, twoCardCombos, mld, extraTurns }) => [
+  { id: 'gc', on: gameChangers.length > 0, min: gameChangers.length > 6 ? 5 : gameChangers.length > 3 ? 4 : 3,
+    text: plural(gameChangers.length, 'Game Changer'), off: 'No Game Changers', items: gameChangers.map((c) => c.name) },
+  { id: 'fast', on: fastGameChangers.length > 0, min: fastGameChangers.length > 3 ? 5 : 4,
+    text: plural(fastGameChangers.length, 'fast-mana Game Changer'), off: 'No fast-mana Game Changers', items: fastGameChangers.map((c) => c.name) },
+  { id: 'combo', on: twoCardCombos.length > 0, min: 4, text: plural(twoCardCombos.length, 'two-card combo'),
     off: 'No two-card combos', items: twoCardCombos.map((c) => c.cards.join(' + ')) },
-  { id: 'mld', on: mld.length > 0, min: 4, text: 'Mass land denial', off: 'No mass land denial', items: mld.map((c) => c.name) },
-  { id: 'turns', on: extraTurns.length > 0, min: 2, text: 'Extra turns', off: 'No extra turns', items: extraTurns.map((c) => c.name) },
+  { id: 'mld', on: mld.length > 0, min: 5, text: 'Mass land denial', off: 'No mass land denial', items: mld.map((c) => c.name) },
+  { id: 'turns', on: extraTurns.length > 1, min: 4, text: plural(extraTurns.length, 'extra-turn card'), off: 'No multiple extra turns',
+    items: extraTurns.map((c) => c.name) },
 ];

@@ -110,9 +110,9 @@ export function DeckBracket({ deck, update }) {
   const { brackets } = useSettings();
   if (deck.format !== 'commander' || !brackets) return null;
   const b = deckBracket(deck);
-  const n = gameChangers(deck);
+  const [n, fast] = gameChangers(deck);
   const auto = autoBracket(deck);
-  const how = deck.bracket == null ? `auto, ${n} Game Changer${n === 1 ? '' : 's'}` : 'set by hand';
+  const how = deck.bracket == null ? `auto, ${n} Game Changer${n === 1 ? '' : 's'}${fast ? `, ${fast} fast mana` : ''}` : 'set by hand';
   const title = b ? `Bracket ${b}: ${BRACKETS[b - 1]} (${how})` : 'No bracket';
   if (!update) return b && <span className="deck-bracket" title={title}>Bracket {b}</span>;
   const set = (v) => update((d) => ({ ...d, bracket: v }));

@@ -6,7 +6,7 @@
  */
 import { manaValue } from './landAnalysis.js';
 import {
-  COMBOS, DEFAULT_WEIGHTS, FAST_EXTRA, GAME_CHANGERS, MLD, NOT_FAST, TIERS, TUTOR_EXTRA, WIN_LINES, ruleChecks, tierOf,
+  COMBOS, DEFAULT_WEIGHTS, FAST_EXTRA, FAST_MANA_GC, GAME_CHANGERS, MLD, NOT_FAST, TIERS, TUTOR_EXTRA, WIN_LINES, ruleChecks, tierOf,
 } from './powerRules.js';
 
 // Il testo è già preparato: minuscolo, nome della carta sostituito da "~", reminder text tolto.
@@ -63,6 +63,7 @@ const frontName = (n) => n.split(' // ')[0];
 const nameSet = (list) => new Set(list.map(normName));
 const inList = (set, name) => set.has(normName(name)) || set.has(normName(frontName(name)));
 const GC_SET = nameSet(GAME_CHANGERS);
+const FAST_GC_SET = nameSet(FAST_MANA_GC);
 const FAST_SET = nameSet(FAST_EXTRA);
 const NOT_FAST_SET = nameSet(NOT_FAST);
 const TUTOR_SET = nameSet(TUTOR_EXTRA);
@@ -315,7 +316,7 @@ function normalWeights(w) {
 
 function declaredBracket(tier, ruleMin) {
   const value = Math.max(ruleMin, tier.value);
-  const label = value === 2 && ruleMin === 2 ? 'B2' : TIERS.find((t) => t.value === value).label;
+  const label = TIERS.find((t) => t.value === value).label;
   let note = 'Rules and power agree.';
   if (tier.value > ruleMin && tier.value >= 3) note = `Follows the rules of B${ruleMin} but plays like ${tier.name}: declare it as ${label}.`;
   else if (tier.value < ruleMin) note = `Power is ${tier.name} but the rules push it to at least B${ruleMin}.`;
@@ -336,9 +337,10 @@ export function powerAnalysis({ cards: rows, settings = {}, fixes = {}, combos =
   const strength = settings.strength ?? 1;
   const P = clamp(pRaw * strength);
   const tier = tierOf(P);
+  const gameChangers = cards.filter((c) => has(c, 'g'));
   const rules = {
-    gameChangers: cards.filter((c) => has(c, 'g')), mld: cards.filter((c) => has(c, 'm')), extraTurns: cards.filter((c) => has(c, 'n')),
-    twoCardCombos: found.filter((c) => c.cards.length === 2), earlyCombo: found.some((c) => c.kind === 'combo2fast'),
+    gameChangers, fastGameChangers: gameChangers.filter((c) => inList(FAST_GC_SET, c.name)), mld: cards.filter((c) => has(c, 'm')),
+    extraTurns: cards.filter((c) => has(c, 'n')), twoCardCombos: found.filter((c) => c.cards.length === 2),
   };
   const checks = ruleChecks(rules).filter((c) => c.on);
   rules.ruleMin = Math.max(1, ...checks.map((c) => c.min));
@@ -349,8 +351,8 @@ export function powerAnalysis({ cards: rows, settings = {}, fixes = {}, combos =
   };
 }
 
-// La pill del bracket del mazzo contraddice il bracket da dichiarare? B3+ sta nel 3, B1–2 sta nell'1 e nel 2.
-export const pillDisagrees = (pill, declared) => pill != null && (declared <= 2 ? pill > 2 : Math.floor(declared) !== pill);
+// La pill del bracket del mazzo contraddice il bracket da dichiarare? B1–2 sta nell'1 e nel 2.
+export const pillDisagrees = (pill, declared) => pill != null && (declared <= 2 ? pill > 2 : declared !== pill);
 
 // Una voce delle impostazioni (correzioni, mazzi): la toccata va in fondo, vuota si toglie, oltre max escono le più vecchie.
 export function withEntry(map, key, value, max) {
