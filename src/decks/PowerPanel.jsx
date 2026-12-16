@@ -49,7 +49,7 @@ function useCombos(on) {
 
 // Quadrante da 0 a 10: da 150° a 390°, 24° per punto. Le fasce hanno il nome accanto: il colore è il gradiente del sito.
 const CX = 200, CY = 160, R = 130;
-const RAMP = ['#00B8D9', '#4F8DF0', '#AB61ED', '#FF2E96'];
+const RAMP = ['#00B8D9', '#4F8DF0', '#AB61ED', '#E044BE', '#FF2E96'];
 const ZONES = TIERS.map((t, i) => ({ ...t, to: TIERS[i + 1]?.from ?? 10, color: RAMP[i] }));
 const pt = (v, r) => {
   const a = ((150 + v * 24) * Math.PI) / 180;

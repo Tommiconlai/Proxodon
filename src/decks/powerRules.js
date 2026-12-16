@@ -90,12 +90,13 @@ export const WIN_LABEL = {
 };
 
 // Fasce dell'indice: from = da quel valore in su, value = per il confronto con le regole, label = sul quadrante.
-// B4 parte da 5: dal 14 dicembre 2026 prende i "B3.5", la vecchia fascia B3+.
+// Una per bracket, scelte dall'utente il 16 dicembre 2026: B1 0-1, B2 1-3, B3 3-6, B4 6-8, B5 8-10.
 export const TIERS = [
-  { id: 'casual', name: 'Casual', label: 'B1–2', from: 0, value: 2 },
+  { id: 'b1', name: 'B1', label: 'B1', from: 0, value: 1 },
+  { id: 'b2', name: 'B2', label: 'B2', from: 1, value: 2 },
   { id: 'b3', name: 'B3', label: 'B3', from: 3, value: 3 },
-  { id: 'b4', name: 'B4', label: 'B4', from: 5, value: 4 },
-  { id: 'b5', name: 'B5', label: 'B5', from: 8.5, value: 5 },
+  { id: 'b4', name: 'B4', label: 'B4', from: 6, value: 4 },
+  { id: 'b5', name: 'B5', label: 'B5', from: 8, value: 5 },
 ];
 // Sul valore a due decimali, quello che si vede: un 2.996 mostrato 3.00 è già B3.
 export const tierOf = (p) => {

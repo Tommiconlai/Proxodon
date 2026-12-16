@@ -351,7 +351,7 @@ export function powerAnalysis({ cards: rows, settings = {}, fixes = {}, combos =
   };
 }
 
-// La pill del bracket del mazzo contraddice il bracket da dichiarare? B1–2 sta nell'1 e nel 2.
+// La pill del bracket del mazzo contraddice il bracket da dichiarare? B1 e B2 hanno le stesse regole: tra loro nessun avviso.
 export const pillDisagrees = (pill, declared) => pill != null && (declared <= 2 ? pill > 2 : declared !== pill);
 
 // Una voce delle impostazioni (correzioni, mazzi): la toccata va in fondo, vuota si toglie, oltre max escono le più vecchie.
