@@ -534,6 +534,7 @@ export default function DeckSections({ deck, update, touch, readOnly, tab = 'dec
     <section key={g.key} className={`deck-group ${extraClass}${dropKey === g.key ? ' drop-target' : ''}`} aria-label={g.label} {...(drop && dropProps(g.key, ...drop))}>
       <h3 className="deck-group-head">
         <span className="deck-group-name">{g.label}</span> <span className="n">{sum(g.rows)}</span>
+        {g.mdfc > 0 && <span className="mdfc" title={`${g.mdfc} ${g.mdfc === 1 ? 'MDFC' : 'MDFCs'} with a land side, listed with the spells`}>+{g.mdfc} MDFC</span>}
         {g.section && !readOnly && (
           <span className="deck-group-actions">
             <button type="button" aria-label={`Rename ${g.label}`} title={`Rename ${g.label}`} onClick={() => setDialog({ id: g.section, name: g.label })}><IconPencil size={13} /></button>

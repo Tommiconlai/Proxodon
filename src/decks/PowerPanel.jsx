@@ -14,6 +14,7 @@ import { MAX_DECK_VIEWS, MAX_POWER_FIXES, setSetting, useSettings } from '../uti
 // valgono per mazzo (powerDecks), anche guardando i mazzi degli altri: il mazzo non cambia mai.
 
 const f2 = (x) => x.toFixed(2);
+const n2 = (x) => Math.round(x * 100) / 100; // conteggi con le MDFC divise tra terra e magia
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 const count = (rows) => rows.reduce((n, x) => n + (x.card ?? x).qty, 0);
 const ROLE_NAME = {
@@ -175,12 +176,13 @@ const ResetBtn = ({ label, onClick }) => (
 // I conti fattore per fattore e le combo trovate.
 function Terms({ r }) {
   const { S, I, C, W, M } = r.details;
+  const mdfc = r.cards.some((c) => !c.land && c.mdfc > 0);
   const lines = [
-    ['S', `Effective mana value ${f2(S.effMV)}: average ${f2(S.avgMV)} on ${plural(S.nonLands, 'nonland')}, less ${K.rampBonus} for each of ${plural(S.cheap, 'ramp card')} up to mana value 2. Then 10 × (${K.sTop} − ${f2(S.effMV)}) / ${K.sSpan}.`],
+    ['S', `Effective mana value ${f2(S.effMV)}: average ${f2(S.avgMV)} on ${plural(n2(S.nonLands), 'nonland')}${mdfc ? ' (an MDFC only for the part that is not a land)' : ''}, less ${K.rampBonus} for each of ${plural(S.cheap, 'ramp card')} up to mana value 2. Then 10 × (${K.sTop} − ${f2(S.effMV)}) / ${K.sSpan}.`],
     ['I', `${plural(count(I.rows), 'card')} worth ${f2(I.sum)}, divided by ${K.iDiv}. Free 2, mana value up to 1 = 1.5, 2 = 1, 3 = 0.5, more = 0.25.`],
     ['C', `${K.cScale} × (tutors ${f2(C.tutorSum)} + 0.5 × draw ${f2(C.drawSum)}). Tutors up to mana value 2 count 1, the others 0.5; draw engines 1, single draws 0.3.`],
     ['W', `${WIN_LABEL[W.mode]} ${W.base}, plus ${W.redundant} for further combos, plus ${W.extra} for extra lines.`],
-    ['M', `${K.mLand} × ${f2(M.fraction)} of the ${plural(M.lands, 'land')} untapped + ${count(M.fast)} fast mana (up to ${K.mFastCap}). Lands tapped only sometimes count 0.75.`],
+    ['M', `${K.mLand} × ${f2(M.fraction)} of the ${plural(n2(M.lands), 'land')} untapped + ${count(M.fast)} fast mana (up to ${K.mFastCap}). Lands tapped only sometimes count 0.75.${mdfc ? ' An MDFC counts 0.74 of a land, 0.38 if its land always enters tapped.' : ''}`],
   ];
   return (
     <>
@@ -265,6 +267,7 @@ function RoleRow({ c, fix, setFix }) {
           <span className="deck-qty">{c.qty}</span>
           <span className="land-role-name">{c.name}</span>
           {!c.land && <span className="land-mv" title="Mana value">{c.cmc}</span>}
+          {!c.land && c.mdfc > 0 && <span className="land-badge" title={`Spell // land: ${c.mdfc} of a land, ${n2(1 - c.mdfc)} of a spell`}>MDFC {c.mdfc}</span>}
           {[...c.roles].map((role) => <span key={role} className="land-badge cost">{ROLE_NAME[role]}</span>)}
           {c.fixed && <span className="land-badge">Set by you</span>}
         </summary>

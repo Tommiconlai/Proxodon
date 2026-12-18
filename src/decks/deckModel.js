@@ -6,7 +6,7 @@
  */
 
 import { parseCardList, deckLine, MAX_LINES, TOO_MANY_LINES } from '../utils/scryfall.js';
-import { ROLES, LAND_FORMATS, COST_KINDS } from './landAnalysis.js';
+import { ROLES, LAND_FORMATS, COST_KINDS, mdfcLandFace } from './landAnalysis.js';
 import { FAST_MANA_GC } from './powerRules.js';
 import { FORMATS, LEGAL_FORMATS, TEAM_FORMATS, formatRules, formatLabel, leaderNoun } from './formats.js';
 
@@ -172,6 +172,8 @@ export function snapshotFromCard(c) {
     // Prezzi Scryfall (eur = Cardmarket, usd = TCGplayer), aggiornati dal riallineamento all'apertura.
     eur: Number(c.prices?.eur) || null,
     usd: Number(c.prices?.usd) || null,
+    // MDFC con un lato terra (Emeria's Call): resta tra le magie, il suo numero va accanto al totale delle terre.
+    ...(mdfcLandFace(c) && { mdfc: true }),
   };
 }
 
@@ -565,6 +567,8 @@ const groupOf = (key, label, rows, sort, extra) => ({ key, label, rows: rows.sor
 // `sort` = ordine dentro i gruppi (SORT_MODES).
 export function groupMain(deck, sort = 'mv') {
   const main = deck.cards.filter((r) => r.board === 'main' && !r.commander);
+  // Le MDFC con un lato terra stanno con la loro magia: il gruppo delle terre ne porta il numero, accanto al totale.
+  const lands = { mdfc: sum(main.filter((r) => r.card.mdfc && !isLand(r.card))) };
   const simple = SIMPLE_MODES[deck.groupBy];
   if (simple) {
     return [...bucket(main, (r) => simple.key(r.card) || '')]
@@ -583,7 +587,7 @@ export function groupMain(deck, sort = 'mv') {
   if (deck.groupBy === 'mv') {
     const by = bucket(main, (r) => (isLand(r.card) ? 'land' : mvBin(r.card.mv)));
     return [0, 1, 2, 3, 4, 5, 6, 7, 'land'].filter((k) => by.has(k))
-      .map((k) => groupOf(`mv${k}`, k === 'land' ? 'Lands' : `${k}${k === 7 ? '+' : ''} mana`, by.get(k), sort));
+      .map((k) => groupOf(`mv${k}`, k === 'land' ? 'Lands' : `${k}${k === 7 ? '+' : ''} mana`, by.get(k), sort, k === 'land' && lands));
   }
   if (deck.groupBy === 'typeAdv') {
     const by = bucket(main, (r) => cardTypes(r.card.type).join(' ') || 'Other');
@@ -591,11 +595,11 @@ export function groupMain(deck, sort = 'mv') {
     const keys = [...by.keys()].sort((a, b) => rank(a) - rank(b) || a.split(' ').length - b.split(' ').length || a.localeCompare(b));
     return keys.map((k) => {
       const t = k.split(' ');
-      return groupOf(k, [...t.slice(0, -1), plural(t[t.length - 1])].join(' '), by.get(k), sort);
+      return groupOf(k, [...t.slice(0, -1), plural(t[t.length - 1])].join(' '), by.get(k), sort, k === 'Land' && lands);
     });
   }
   const by = bucket(main, (r) => primaryType(r.card.type));
-  return TYPE_ORDER.filter((k) => by.has(k)).map((k) => groupOf(k, TYPE_LABEL[k], by.get(k), sort));
+  return TYPE_ORDER.filter((k) => by.has(k)).map((k) => groupOf(k, TYPE_LABEL[k], by.get(k), sort, k === 'Land' && lands));
 }
 
 const WUBRG = ['W', 'U', 'B', 'R', 'G'];
@@ -765,7 +769,7 @@ function cleanSnap(c) {
     img: scryfallImg(c.img), back: scryfallImg(c.back), art: scryfallImg(c.art),
     limit: Number.isInteger(c.limit) && c.limit >= 0 ? c.limit : null,
     cmdr: typeof c.cmdr === 'boolean' ? c.cmdr : /\bLegendary\b/.test(type) && /\bCreature\b/.test(type),
-    gc: c.gc === true, eur: num(c.eur), usd: num(c.usd),
+    gc: c.gc === true, eur: num(c.eur), usd: num(c.usd), ...(c.mdfc === true && { mdfc: true }),
   };
 }
 const cleanRow = (r) => {

@@ -3396,6 +3396,7 @@ span.deck-hero-art { cursor: default; }
   color: #c9c4ea;
 }
 .deck-group-head .n { font-family: var(--font-mono); letter-spacing: 0; color: var(--cyan); }
+.deck-group-head .mdfc { font-family: var(--font-mono); letter-spacing: 0; color: var(--text-secondary); } /* MDFC con un lato terra, accanto al totale delle terre */
 .deck-rows { list-style: none; margin: 0; padding: 0; }
 .deck-row { display: flex; align-items: center; gap: 4px; border-top: 1px solid rgba(124, 92, 255, 0.12); }
 .deck-row-main {

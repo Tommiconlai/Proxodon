@@ -129,6 +129,20 @@ function addAmount(text) {
   return w && WORDS[w[1].toLowerCase()] ? WORDS[w[1].toLowerCase()] : 1;
 }
 
+// MDFC con un lato terra (modal_dfc, una faccia Land e una no: Emeria's Call // Emeria, Shattered Skyclave): la faccia
+// terra, altrimenti null. Le Pathway (terra // terra) sono già terre; le DFC transform (Search for Azcanta) no: quella
+// terra non si gioca dalla mano. Unica regola per la vista del mazzo (snapshotFromCard), le terre e la potenza.
+export function mdfcLandFace(c) {
+  const fs = c.layout === 'modal_dfc' ? c.card_faces || [] : [];
+  const lands = fs.filter((f) => isLandType(f.type_line));
+  return fs.length === 2 && lands.length === 1 ? lands[0] : null;
+}
+// Quanto vale come terra (Karsten): 0.74 se il lato terra può entrare stappato, 0.38 se entra sempre tappato; 0 se non è una MDFC.
+export function mdfcWeight(c) {
+  const land = mdfcLandFace(c);
+  return !land ? 0 : entersTapped(land.oracle_text) ? KARSTEN.mdfcTapped : KARSTEN.mdfcUntapped;
+}
+
 // Classificazione di una carta Scryfall (campi: name, cmc, mana_cost, type_line, oracle_text, layout, card_faces,
 // produced_mana, keywords, colors). Regole in ordine, vince la prima: land, mdfc, ramp, draw, spell. cheap si calcola
 // dopo (dipende dalla soglia): simMV <= soglia. Costo, tipi ed effetti sul costo dalla faccia che si lancia.
@@ -160,17 +174,16 @@ export function classifyCard(c) {
     return out;
   }
   // 2. MDFC: una faccia terra e una no. Valore di mana dalla faccia magia; peso 0.38 se la terra entra sempre tappata.
-  const landFaces = fs.filter((f) => isLandType(f.type_line));
-  if (c.layout === 'modal_dfc' && landFaces.length === 1 && fs.length === 2) {
-    const spell = fs.find((f) => !isLandType(f.type_line));
-    const tapped = entersTapped(landFaces[0].oracle_text);
+  const landFace = mdfcLandFace(c);
+  if (landFace) {
+    const spell = fs.find((f) => f !== landFace);
     out.role = 'mdfc';
     out.mv = manaValue(spell.mana_cost);
     out.simMV = out.mv;
     out.hasX = /\{X\}/.test(spell.mana_cost || '');
-    out.entersTapped = tapped;
-    out.mdfcWeight = tapped ? 0.38 : 0.74;
-    why(`Spell // land, the land ${tapped ? 'always enters tapped' : 'can enter untapped'}: counts ${out.mdfcWeight} of a land`);
+    out.entersTapped = entersTapped(landFace.oracle_text);
+    out.mdfcWeight = mdfcWeight(c);
+    why(`Spell // land, the land ${out.entersTapped ? 'always enters tapped' : 'can enter untapped'}: counts ${out.mdfcWeight} of a land`);
     return out;
   }
   const type = c.type_line || fs[0].type_line || '';
