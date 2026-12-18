@@ -62,6 +62,7 @@ function Gauge({ P, tier, ruleMin }) {
   const rule = ruleMin > 2 ? TIERS.find((t) => t.value === ruleMin) : null;
   const [rx, ry] = rule ? pt(rule.from, R + 20) : [];
   const right = rule?.from >= 5; // dal centro in poi l'etichetta va a destra: a sinistra c'è il nome della fascia B3
+  const wrap = rule?.value === 5; // B5 è vicino al bordo destro: su una riga sul telefono uscirebbe dal riquadro
   return (
     <svg viewBox="0 0 400 244" className="power-gauge" role="img"
       aria-label={`Gauge from 0 to 10: power index ${f2(P)}, tier ${tier.name}.${rule ? ` Rules minimum marked at the start of ${rule.name}.` : ''}`}>
@@ -75,7 +76,9 @@ function Gauge({ P, tier, ruleMin }) {
       {rule && (
         <>
           <path d={tick(rule.from)} className="power-rule" />
-          <text x={rx + (right ? 4 : -4)} y={ry} textAnchor={right ? 'start' : 'end'} className="power-rule-label">Rules min</text>
+          <text x={rx + (right ? 4 : -4)} y={ry} textAnchor={right ? 'start' : 'end'} className="power-rule-label">
+            {wrap ? <>Rules<tspan x={rx + 4} dy="1.15em">min</tspan></> : 'Rules min'}
+          </text>
         </>
       )}
       <text x={CX} y="168" textAnchor="middle" className="power-p">{f2(P)}</text>
