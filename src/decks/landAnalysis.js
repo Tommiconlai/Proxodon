@@ -137,11 +137,6 @@ export function mdfcLandFace(c) {
   const lands = fs.filter((f) => isLandType(f.type_line));
   return fs.length === 2 && lands.length === 1 ? lands[0] : null;
 }
-// Quanto vale come terra (Karsten): 0.74 se il lato terra può entrare stappato, 0.38 se entra sempre tappato; 0 se non è una MDFC.
-export function mdfcWeight(c) {
-  const land = mdfcLandFace(c);
-  return !land ? 0 : entersTapped(land.oracle_text) ? KARSTEN.mdfcTapped : KARSTEN.mdfcUntapped;
-}
 
 // Classificazione di una carta Scryfall (campi: name, cmc, mana_cost, type_line, oracle_text, layout, card_faces,
 // produced_mana, keywords, colors). Regole in ordine, vince la prima: land, mdfc, ramp, draw, spell. cheap si calcola
@@ -182,7 +177,7 @@ export function classifyCard(c) {
     out.simMV = out.mv;
     out.hasX = /\{X\}/.test(spell.mana_cost || '');
     out.entersTapped = entersTapped(landFace.oracle_text);
-    out.mdfcWeight = mdfcWeight(c);
+    out.mdfcWeight = out.entersTapped ? KARSTEN.mdfcTapped : KARSTEN.mdfcUntapped; // solo qui: nel power una MDFC è una terra intera
     why(`Spell // land, the land ${out.entersTapped ? 'always enters tapped' : 'can enter untapped'}: counts ${out.mdfcWeight} of a land`);
     return out;
   }

@@ -4,7 +4,7 @@
  * il più alto dei due è il bracket da dichiarare. Liste fisse, fasce e regole dei bracket stanno in powerRules.js.
  * I dati Oracle arrivano dalla cache di scryfallSearch, come per l'analisi delle terre.
  */
-import { manaValue, mdfcLandFace, mdfcWeight } from './landAnalysis.js';
+import { manaValue, mdfcLandFace } from './landAnalysis.js';
 import {
   COMBOS, DEFAULT_WEIGHTS, FAST_EXTRA, FAST_MANA_GC, GAME_CHANGERS, MLD, NOT_FAST, TIERS, TUTOR_EXTRA, WIN_LINES, ruleChecks, tierOf,
 } from './powerRules.js';
@@ -217,8 +217,8 @@ function cardRow(row, fix) {
   return {
     name: row.name, qty: row.qty, commander: !!row.commander, found, fixed, auto, roles: fixedRoles(auto, fix), type: front.type,
     cmc: fix?.cmc ?? front.cmc, land: fix?.land ?? front.land,
-    // MDFC con un lato terra: questa parte conta come terra, il resto come magia (come nell'analisi delle terre).
-    mdfc: found ? mdfcWeight(row.oracle) : 0,
+    // MDFC con un lato terra: qui una terra intera (scelta dell'utente), con i ruoli della faccia magia.
+    mdfc: found && !!mdfcLandFace(row.oracle),
   };
 }
 
@@ -271,14 +271,11 @@ const interactionWeight = (c) => {
   return c.cmc <= 3 ? 0.5 : 0.25;
 };
 
-// Le MDFC con un lato terra contano come terra per il loro peso e come magia per il resto; una terra resta intera.
-const spellPart = (c) => c.qty * (1 - c.mdfc);
-const landPart = (c) => c.qty * (c.land ? 1 : c.mdfc);
-
 function speed(cards) {
   const spells = cards.filter((c) => !c.land && !c.commander);
-  const nonLands = spells.reduce((n, c) => n + spellPart(c), 0);
-  const avgMV = nonLands ? spells.reduce((n, c) => n + c.cmc * spellPart(c), 0) / nonLands : 0;
+  const counted = spells.filter((c) => !c.mdfc); // le MDFC con un lato terra sono terre: fuori dal costo medio, il ramp resta
+  const nonLands = counted.reduce((n, c) => n + c.qty, 0);
+  const avgMV = nonLands ? counted.reduce((n, c) => n + c.cmc * c.qty, 0) / nonLands : 0;
   const cheapCards = spells.filter((c) => has(c, 'r') && c.cmc <= 2);
   const cheap = cheapCards.reduce((n, c) => n + c.qty, 0);
   const effMV = avgMV - K.rampBonus * cheap;
@@ -308,8 +305,9 @@ function winLine(combos, settings) {
 }
 
 function manaBase(cards) {
-  const n = cards.reduce((x, c) => x + landPart(c), 0);
-  const untapped = cards.reduce((x, c) => x + landPart(c) * (has(c, 'T') ? 0 : has(c, 'K') ? 0.75 : 1), 0);
+  const lands = cards.filter((c) => c.land || c.mdfc); // le MDFC con un lato terra per come entra la loro terra
+  const n = lands.reduce((x, c) => x + c.qty, 0);
+  const untapped = lands.reduce((x, c) => x + c.qty * (has(c, 'T') ? 0 : has(c, 'K') ? 0.75 : 1), 0);
   const fraction = n ? untapped / n : 0;
   const fast = cards.filter((c) => has(c, 'f'));
   return { value: clamp(K.mLand * fraction + Math.min(K.mFastCap, fast.reduce((x, c) => x + c.qty, 0))), lands: n, untapped, fraction, fast };
