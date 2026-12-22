@@ -35,6 +35,15 @@ const DeckTour = lazy(() => import('./tutorial/DeckTour'));
 const TokenTour = lazy(() => import('./tutorial/TokenTour'));
 const TokensPage = lazy(() => import('./tokens/TokensPage'));
 
+// Object URL di una carta: il fronte e, se ha il retro, quello del retro (ognuno il suo, liberati con la carta).
+const itemUrls = (it) => (it.back ? [it.preview, it.back.preview] : [it.preview]);
+// Un lato come retro: la carta senza id e senza retro (tiene w, colorKind, nome: servono se torna una carta a sé), con un
+// object URL nuovo.
+const sideOf = (it) => {
+  const { id: _id, back: _back, ...side } = it;
+  return { ...side, preview: URL.createObjectURL(it.file) };
+};
+
 // Lettura numerica da localStorage con default (null/NaN → default, 0 valido).
 const readNum = (k, d) => {
   const s = lsGet(k);
@@ -122,7 +131,7 @@ export default function App() {
   // ricarica entro i 5.3s, il timer non scatta → vanno revocati anche questi allo unmount.
   const pendingRevokesRef = useRef(new Set());
   useEffect(() => () => {
-    imagesRef.current.forEach(i => URL.revokeObjectURL(i.preview));
+    imagesRef.current.forEach(i => itemUrls(i).forEach(u => URL.revokeObjectURL(u)));
     pendingRevokesRef.current.forEach(url => URL.revokeObjectURL(url));
   }, []);
 
@@ -252,10 +261,10 @@ export default function App() {
     if (removed.length === 0) return;
     setImages(prev => prev.filter(i => !set.has(i.id)));
     let undone = false;
-    removed.forEach(({ it }) => pendingRevokesRef.current.add(it.preview)); // in attesa di revoke
+    removed.forEach(({ it }) => itemUrls(it).forEach(u => pendingRevokesRef.current.add(u))); // in attesa di revoke
     const undo = () => {
       undone = true;
-      removed.forEach(({ it }) => pendingRevokesRef.current.delete(it.preview));
+      removed.forEach(({ it }) => itemUrls(it).forEach(u => pendingRevokesRef.current.delete(u)));
       setImages(prev => {
         const next = [...prev];
         removed.slice().sort((a, b) => a.idx - b.idx)
@@ -270,7 +279,7 @@ export default function App() {
       action: { label: 'Undo', onClick: undo },
     });
     setTimeout(() => {
-      if (!undone) removed.forEach(({ it }) => { URL.revokeObjectURL(it.preview); pendingRevokesRef.current.delete(it.preview); });
+      if (!undone) removed.forEach(({ it }) => itemUrls(it).forEach(u => { URL.revokeObjectURL(u); pendingRevokesRef.current.delete(u); }));
     }, 5300);
   };
 
@@ -308,9 +317,42 @@ export default function App() {
   const handleDuplicate = (ids) => {
     const set = new Set([].concat(ids));
     setImages(prev => prev.flatMap(it => (set.has(it.id)
-      ? [it, { ...it, id: `${it.file.name}-${Date.now()}-${Math.random()}`, preview: URL.createObjectURL(it.file) }]
+      ? [it, { ...it, id: `${it.file.name}-${Date.now()}-${Math.random()}`, preview: URL.createObjectURL(it.file), back: it.back && sideOf(it.back) }]
       : [it])));
     if (set.size > 1) setToast({ kind: 'success', msg: `Duplicated ${set.size} cards` });
+  };
+
+  // Fronte/retro. Con almeno un retro l'export mette dopo ogni foglio quello dei retri, a specchio (sheetCells).
+  // "Use as back for all": la carta diventa il retro di tutte le altre ed esce dalla coda.
+  const handleUseAsBack = (id) => {
+    const src = images.find(it => it.id === id);
+    const others = images.filter(it => it.id !== id);
+    if (!src || !others.length) return;
+    const backs = new Map(others.map(it => [it.id, sideOf(src)]));
+    others.forEach(it => { if (it.back) URL.revokeObjectURL(it.back.preview); });
+    itemUrls(src).forEach(u => URL.revokeObjectURL(u));
+    setImages(prev => prev.filter(it => it.id !== id).map(it => (backs.has(it.id) ? { ...it, back: backs.get(it.id) } : it)));
+    setToast({ kind: 'success', msg: `Back set for ${others.length} card${others.length > 1 ? 's' : ''}. A sheet of backs follows each sheet.` });
+  };
+  // "Pair as front and back": nell'ordine della coda la 1a carta scelta è il fronte e la 2a il suo retro, poi 3a e 4a...
+  const handlePairSides = (ids) => {
+    const sel = images.filter(it => ids.includes(it.id));
+    if (sel.length < 2 || sel.length % 2 || sel.some(it => it.back)) return;
+    const backs = new Map();
+    for (let i = 0; i < sel.length; i += 2) backs.set(sel[i].id, sideOf(sel[i + 1]));
+    const gone = new Set(sel.filter((_, i) => i % 2).map(it => it.id));
+    sel.forEach(it => { if (gone.has(it.id)) URL.revokeObjectURL(it.preview); });
+    setImages(prev => prev.filter(it => !gone.has(it.id)).map(it => (backs.has(it.id) ? { ...it, back: backs.get(it.id) } : it)));
+    setToast({ kind: 'success', msg: `${backs.size} card${backs.size > 1 ? 's' : ''} with front and back. A sheet of backs follows each sheet.` });
+  };
+  // Separa: il retro torna una carta a sé, subito dopo il suo fronte (il suo object URL passa alla nuova carta).
+  const handleSeparateSides = (ids) => {
+    const set = new Set([].concat(ids));
+    setImages(prev => prev.flatMap(it => {
+      if (!set.has(it.id) || !it.back) return [it];
+      const { back, ...front } = it;
+      return [front, { ...back, id: `${back.file.name}-${Date.now()}-${Math.random()}` }];
+    }));
   };
 
   // Riordino: la carta `id` va all'indice `to` e quella che c'era prende il suo posto
@@ -435,7 +477,7 @@ export default function App() {
     setLoading(true);
     const ctrl = new AbortController();
     genAbortRef.current = ctrl;
-    setGenProgress({ done: 0, total: images.length });
+    setGenProgress({ done: 0, total: images.reduce((n, i) => n + (i.back ? 2 : 1), 0) }); // fronti e retri
     const onProgress = (done, total) => setGenProgress({ done, total });
     try {
       if (colorMode === 'cmyk') {
@@ -522,7 +564,7 @@ export default function App() {
         (done, total) => setToast({ kind: 'progress', msg: `Downloading card images ${done}/${total}` }), { lang: getSettings().cardLang });
       // Nessuna immagine scaricata: la coda vecchia resta com'è.
       if (!files.length) throw new Error('Could not download any card image. Your print queue was not changed.');
-      if (!add) setImages((prev) => { prev.forEach((i) => URL.revokeObjectURL(i.preview)); return []; });
+      if (!add) setImages((prev) => { prev.forEach((i) => itemUrls(i).forEach(u => URL.revokeObjectURL(u))); return []; });
       addItems(files);
       navigate('/print');
       setToast(notFound.length
@@ -577,13 +619,14 @@ export default function App() {
     customSheet, quality, setQuality,
     colorMode, setColorMode, renderIntent, setRenderIntent,
     iccProfileId, setIccProfileId, uploadedIcc, onIccUpload: handleIccUpload, onIccClear: handleIccClear,
-    profileMismatchCount, upscale: upscaleInfo, hasPdf: images.some(i => i.pdf),
+    profileMismatchCount, upscale: upscaleInfo, hasPdf: images.some(i => i.pdf || i.back?.pdf), hasBacks: images.some(i => i.back),
   };
   const previewProps = {
     images, formatKey, bleedMm, bleedStyle, dpi, cardW, cardH, showCrop: cropMarks, cropStyle, cropColor,
     customSheet, onRemove: handleRemove, onChangeArt: (ids) => setEditingIds([].concat(ids)), onToggleBleed: handleToggleBleed,
     onDuplicate: handleDuplicate, onMove: handleMove, onUpscale: handleUpscale, upscaling, isDragActive, missing,
     onRemoveMany: removeWithUndo, onBleedMany: handleBleedMany,
+    onUseAsBack: handleUseAsBack, onPairSides: handlePairSides, onSeparateSides: handleSeparateSides,
   };
 
   // Ramo mobile: shell a tab + modali condivise (props reali arrivano in Tasks 2–4).

@@ -1,10 +1,10 @@
 import { useRef, useEffect, useState, useMemo, useCallback } from 'react';
-import { getGridInfo, cropLimits, cropMarkShapes, CROP_COLOR, drawCardWithBleed, resolveBleedMode, bleedLabel } from '../utils/pdfGenerator';
+import { getGridInfo, cropLimits, cropMarkShapes, CROP_COLOR, drawCardWithBleed, resolveBleedMode, bleedLabel, duplexEdge } from '../utils/pdfGenerator';
 import { drawPdfPage } from '../utils/pdfPages';
 import CardMenu from './CardMenu';
 import { artName } from '../utils/scryfall';
 import { canUpscale } from '../utils/upscale';
-import { IconX, IconCopy, IconFrame, IconImage, IconTrash, IconSparkles, IconChevron } from './icons';
+import { IconX, IconCopy, IconFrame, IconImage, IconTrash, IconSparkles, IconChevron, IconFlip } from './icons';
 import { CardFrame, CardFrameDefs } from './CardFrame';
 
 // Nome carta vero (Scryfall) se presente, altrimenti il filename senza estensione.
@@ -161,7 +161,7 @@ export function PageCanvas({ pageImages, formatKey, bleedMm, bleedStyle, cardW, 
 }
 
 // ── Componente principale ─────────────────────────────────────
-export default function PagePreview({ images, formatKey, bleedMm, bleedStyle, dpi, cardW, cardH, showCrop, cropStyle, cropColor, customSheet, onRemove, onChangeArt, onToggleBleed, onDuplicate, onMove, onUpscale, upscaling, isDragActive, missing, touch, onRemoveMany, onBleedMany }) {
+export default function PagePreview({ images, formatKey, bleedMm, bleedStyle, dpi, cardW, cardH, showCrop, cropStyle, cropColor, customSheet, onRemove, onChangeArt, onToggleBleed, onDuplicate, onMove, onUpscale, upscaling, isDragActive, missing, touch, onRemoveMany, onBleedMany, onUseAsBack, onPairSides, onSeparateSides }) {
     const [pageOffset, setPageOffset] = useState(0);
     const [box, setBox] = useState({ w: 0, h: 0 });
     const stageRef = useRef(null);
@@ -185,6 +185,13 @@ export default function PagePreview({ images, formatKey, bleedMm, bleedStyle, dp
 
     // Pagina corrente con clamp derivato (totalPages >= 1).
     const page = Math.min(pageOffset, totalPages - 1);
+
+    // Fronte/retro: con almeno un retro il bottone mostra il foglio dei retri come esce in stampa, colonne a specchio
+    // (sheetCells). Vista di sola lettura: niente hotspot, si agisce sulle carte dalla vista fronti.
+    const hasBacks = images.some(i => i.back);
+    const [showBacks, setShowBacks] = useState(false);
+    if (showBacks && !hasBacks) setShowBacks(false); // senza retri si torna ai fronti (non si riapre da sola dopo)
+    const backView = showBacks && hasBacks && fits;
 
     // Misura lo stage (larghezza + altezza disponibili) per dimensionare la pagina.
     useEffect(() => {
@@ -217,10 +224,13 @@ export default function PagePreview({ images, formatKey, bleedMm, bleedStyle, dp
     // Immagini della pagina corrente (riferimento stabile finché non cambiano).
     const pageImages = useMemo(
         () => Array.from({ length: perPage }, (_, i) => {
-            const it = images[page * perPage + i];
-            return it ? { src: it.preview, bleedMode: it.bleedMode, pdf: it.pdf } : null;
+            // Retri: dietro la cella i c'è la carta della colonna opposta, stessa riga.
+            const at = backView ? i - (i % info.cols) + info.cols - 1 - (i % info.cols) : i;
+            const it = images[page * perPage + at];
+            const side = backView ? it?.back : it;
+            return side ? { src: side.preview, bleedMode: side.bleedMode, pdf: side.pdf } : null;
         }),
-        [images, perPage, page]
+        [images, perPage, page, backView, info.cols]
     );
 
     const canPrev = page > 0;
@@ -417,6 +427,9 @@ export default function PagePreview({ images, formatKey, bleedMm, bleedStyle, dp
                     note: upscaling ? 'running' : it.pdf ? 'vector' : it.colorKind === 'cmyk' ? 'CMYK file' : `sharp at ${dpi} DPI`,
                 },
                 { key: 'dup', Icon: IconCopy, label: 'Duplicate', run: () => onDuplicate(it.id) },
+                it.back
+                    ? { key: 'sides', Icon: IconFlip, label: 'Separate front and back', run: () => onSeparateSides(it.id) }
+                    : { key: 'sides', Icon: IconFlip, label: 'Use as back for all', run: () => onUseAsBack(it.id), disabled: images.length < 2, note: 'only card' },
                 // Resta aperto: ogni click cicla il modo e l'etichetta mostra l'esito.
                 { key: 'bleed', Icon: IconFrame, label: it.pdf ? 'Bleed: from the PDF' : `Bleed: ${bleedLabel(bleed)}`, run: () => onToggleBleed(it.id), keepOpen: true, disabled: !!it.pdf },
                 { key: 'rm', Icon: IconTrash, label: 'Remove', run: () => onRemove(it.id), danger: true },
@@ -431,6 +444,8 @@ export default function PagePreview({ images, formatKey, bleedMm, bleedStyle, dp
         const rasters = menuCards.filter(i => !i.pdf);
         const anyOff = rasters.some(i => i.bleedMode === 'none');
         const upCount = menuCards.filter(i => canUpscale(i, dpi, cardW)).length;
+        // Fronte/retro: tutte col retro → separa; altrimenti accoppia nell'ordine della coda (1a+2a, 3a+4a...).
+        const withBack = menuCards.filter(i => i.back).length;
         menuSpec = {
             title: `${ids.length} cards selected`,
             items: [
@@ -443,6 +458,12 @@ export default function PagePreview({ images, formatKey, bleedMm, bleedStyle, dp
                     note: upscaling ? 'running' : rasters.length ? `all sharp at ${dpi} DPI` : 'vector',
                 },
                 { key: 'dup', Icon: IconCopy, label: 'Duplicate all', run: () => onDuplicate(ids) },
+                withBack === ids.length
+                    ? { key: 'sides', Icon: IconFlip, label: 'Separate front and back', run: () => { onSeparateSides(ids); clearSel(); } }
+                    : {
+                        key: 'sides', Icon: IconFlip, label: 'Pair as front and back', run: () => { onPairSides(ids); clearSel(); },
+                        disabled: !!withBack || ids.length % 2 === 1, note: withBack ? 'some have a back' : 'odd number',
+                    },
                 { key: 'bleed', Icon: IconFrame, label: anyOff ? 'Bleed on for all' : 'Bleed off for all', run: () => onBleedMany(ids), keepOpen: true, disabled: !rasters.length, note: 'PDF pages' },
                 { key: 'rm', Icon: IconTrash, label: 'Remove all', run: () => { onRemoveMany(ids); clearSel(); }, danger: true },
             ],
@@ -539,7 +560,7 @@ export default function PagePreview({ images, formatKey, bleedMm, bleedStyle, dp
                     )}
                     {images.length > 0 && (
                         <p className="sr-only" aria-live="polite">
-                            Print sheet preview: {images.length} card{images.length !== 1 ? 's' : ''} placed, page {page + 1} of {totalPages}.
+                            Print sheet preview: {images.length} card{images.length !== 1 ? 's' : ''} placed, page {page + 1} of {totalPages}{backView ? ', backs, mirrored' : ''}.
                         </p>
                     )}
                     {/* Annuncio SR del conteggio selezione (la bulk-bar è solo visiva, role=toolbar). */}
@@ -548,7 +569,7 @@ export default function PagePreview({ images, formatKey, bleedMm, bleedStyle, dp
                             ? `${selectedIds.length} card${selectedIds.length !== 1 ? 's' : ''} selected${selectedSpansPages ? ', spanning multiple pages' : ''}.`
                             : ''}
                     </p>
-                    {images.length > 0 && (
+                    {images.length > 0 && !backView && (
                         <div className="preview-card-layer">
                             {Array.from({ length: info.perPage }, (_, i) => {
                                 const img = images[page * perPage + i];
@@ -674,7 +695,15 @@ export default function PagePreview({ images, formatKey, bleedMm, bleedStyle, dp
                         </div>
                         <div className={`preview-info${hasSel ? ' is-off' : ''}`}>
                             <span className="preview-count">
-                                {images.length} card{images.length !== 1 ? 's' : ''}{missing > 0 ? ` · add ${missing} to fill this page` : ''}
+                                {hasBacks && (
+                                    <button type="button" className="bulk-btn sides-btn" aria-pressed={backView}
+                                        onClick={() => setShowBacks(!backView)} aria-label="Show backs" title="Show backs">
+                                        <IconFlip size={13} />
+                                    </button>
+                                )}
+                                {backView
+                                    ? `Backs, mirrored · double-sided, flip on ${duplexEdge(info.orientation)} edge`
+                                    : `${images.length} card${images.length !== 1 ? 's' : ''}${missing > 0 ? ` · add ${missing} to fill this page` : ''}`}
                             </span>
                         </div>
                     </div>

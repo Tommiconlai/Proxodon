@@ -322,6 +322,31 @@ function compressImage(img, cellWmm, cellHmm, dpi, bleedMm, bleedMode, quality =
 }
 
 /**
+ * Celle di stampa in ordine di foglio: { item, sheet, col, row }. Se almeno una carta ha il retro (item.back, stessa
+ * forma di un item), dopo ogni foglio di fronti ne viene uno di retri con le colonne a specchio: stampato fronte/retro
+ * (lato lungo se il foglio è verticale, corto se orizzontale) ogni retro cade dietro la sua carta. Le carte senza retro
+ * lasciano la cella vuota; il foglio dei retri c'è anche se vuoto, così fronti e retri restano alternati.
+ */
+export function sheetCells(items, cols, rows) {
+  const perPage = cols * rows;
+  const duplex = items.some((it) => it.back);
+  const cells = [];
+  let sheet = 0;
+  for (let start = 0; start < items.length; start += perPage) {
+    const page = items.slice(start, start + perPage);
+    page.forEach((item, p) => cells.push({ item, sheet, col: p % cols, row: Math.floor(p / cols) }));
+    sheet++;
+    if (!duplex) continue;
+    page.forEach((item, p) => { if (item.back) cells.push({ item: item.back, sheet, col: cols - 1 - (p % cols), row: Math.floor(p / cols) }); });
+    sheet++;
+  }
+  return { cells, sheets: sheet };
+}
+
+/** Lato da cui si gira il foglio per il fronte/retro: le colonne dei retri sono a specchio sull'asse verticale. */
+export const duplexEdge = (orientation) => (orientation === 'landscape' ? 'short' : 'long');
+
+/**
  * Costruisce il PDF RGB (byte). Le pagine PDF della coda le aggiunge pdf-lib alla fine, vettoriali.
  */
 export async function buildPdfBytes(items, formatKey, bleedMm, dpi = 600, bleedStyle = 'auto', cardW = CARD_W, cardH = CARD_H, cropMarks = true, cropStyle = 'lines', cropColor = CROP_COLOR, customSheet = null, quality = 0.85, onProgress = null, signal = null) {
@@ -343,44 +368,34 @@ export async function buildPdfBytes(items, formatKey, bleedMm, dpi = 600, bleedS
     compress: true, // abilita la compressione nel PDF output
   });
 
-  let imgIndex = 0;
-  const perPage = cols * rows;
+  const { cells, sheets } = sheetCells(items, cols, rows);
   const pdfCells = []; // celle delle pagine PDF: jsPDF le lascia vuote, le riempie pdf-lib alla fine
+  let done = 0;
 
-  while (imgIndex < items.length) {
-    if (imgIndex > 0) doc.addPage([pageW, pageH], orientation);
+  for (const { item, sheet, col, row } of cells) {
+    while (doc.getNumberOfPages() <= sheet) doc.addPage([pageW, pageH], orientation);
+    const x = offsetX + col * cellW;
+    const y = offsetY + row * cellH;
 
-    let posOnPage = 0;
+    // Abort cooperativo (l'utente ha premuto Annulla): esci con un errore tipizzato
+    // che App riconosce per non mostrarlo come errore.
+    if (signal?.aborted) throw new DOMException('Export canceled.', 'AbortError');
 
-    while (posOnPage < perPage && imgIndex < items.length) {
-      const col = posOnPage % cols;
-      const row = Math.floor(posOnPage / cols);
-      const x = offsetX + col * cellW;
-      const y = offsetY + row * cellH;
-
-      // Abort cooperativo (l'utente ha premuto Annulla): esci con un errore tipizzato
-      // che App riconosce per non mostrarlo come errore.
-      if (signal?.aborted) throw new DOMException('Export canceled.', 'AbortError');
-
-      const item = items[imgIndex];
-      const marks = cropMarks && cropMarkShapes(cropStyle, x, y, bleedMm, cropLimits(col, row, cols, rows, offsetX, offsetY, bleedMm), cardW, cardH);
-      if (item.pdf) {
-        pdfCells.push({ item, sheet: doc.getNumberOfPages() - 1, x, y, marks });
-      } else {
-        // Carica, ridimensiona e comprimi prima di passare a jsPDF
-        const imgEl = await createImageBitmap(item.file).catch(() => { throw new Error(`Cannot load ${item.file.name}`); });
-        const mode = resolveBleedMode(item.bleedMode, bleedStyle);
-        const jpeg = compressImage(imgEl, cellW, cellH, dpi, bleedMm, mode, quality);
-        imgEl.close();
-        doc.addImage(jpeg, 'JPEG', x, y, cellW, cellH);
-        if (marks) drawCropMarks(doc, marks, cropColor);
-      }
-
-      posOnPage++;
-      imgIndex++;
-      onProgress?.(imgIndex, items.length); // carte renderizzate finora
+    const marks = cropMarks && cropMarkShapes(cropStyle, x, y, bleedMm, cropLimits(col, row, cols, rows, offsetX, offsetY, bleedMm), cardW, cardH);
+    if (item.pdf) {
+      pdfCells.push({ item, sheet, x, y, marks });
+    } else {
+      // Carica, ridimensiona e comprimi prima di passare a jsPDF
+      const imgEl = await createImageBitmap(item.file).catch(() => { throw new Error(`Cannot load ${item.file.name}`); });
+      const mode = resolveBleedMode(item.bleedMode, bleedStyle);
+      const jpeg = compressImage(imgEl, cellW, cellH, dpi, bleedMm, mode, quality);
+      imgEl.close();
+      doc.addImage(jpeg, 'JPEG', x, y, cellW, cellH);
+      if (marks) drawCropMarks(doc, marks, cropColor);
     }
+    onProgress?.(++done, cells.length); // lati renderizzati finora (fronti e retri)
   }
+  while (doc.getNumberOfPages() < sheets) doc.addPage([pageW, pageH], orientation); // ultimo foglio di retri vuoto
 
   const bytes = doc.output('arraybuffer');
   if (!pdfCells.length) return bytes;

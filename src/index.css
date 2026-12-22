@@ -1895,6 +1895,17 @@ input[type="range"]::-webkit-slider-thumb:hover {
   color: var(--text-primary);
 }
 
+/* Fronti/retri: interruttore icona accanto al contatore, ciano quando mostra i retri. */
+.bulk-btn.sides-btn {
+  padding: 5px 8px; /* almeno 24 px di lato: bersaglio tocco minimo */
+  margin-right: 8px;
+  vertical-align: middle;
+}
+.bulk-btn.sides-btn[aria-pressed="true"] {
+  border-color: var(--cyan);
+  color: var(--cyan);
+}
+
 /* Skip-link: invisibile finché non riceve focus da tastiera, poi pillola in alto a sx. */
 .skip-cards-link {
   position: absolute;

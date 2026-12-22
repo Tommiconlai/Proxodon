@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { PAPER_FORMATS, getGridInfo, CROP_STYLES, CROP_COLOR, MAX_BLEED, clampBleed } from '../utils/pdfGenerator';
+import { PAPER_FORMATS, getGridInfo, CROP_STYLES, CROP_COLOR, MAX_BLEED, clampBleed, duplexEdge } from '../utils/pdfGenerator';
 import { formatEta } from '../utils/upscale';
 import { IconSparkles, IconX } from './icons';
 import { BUNDLED_PROFILES, UPLOAD_ID } from '../utils/iccProfiles';
@@ -47,9 +47,9 @@ export default function PageSettings({
     quality = 0.85, setQuality,
     colorMode = 'rgb', setColorMode, renderIntent = 'relative', setRenderIntent,
     iccProfileId = 'fogra39', setIccProfileId, uploadedIcc = null, onIccUpload, onIccClear,
-    profileMismatchCount = 0, upscale = null, hasPdf = false,
+    profileMismatchCount = 0, upscale = null, hasPdf = false, hasBacks = false,
 }) {
-    const { cols, rows, perPage } = getGridInfo(formatKey, bleedMm, cardW, cardH, customSheet);
+    const { cols, rows, perPage, orientation } = getGridInfo(formatKey, bleedMm, cardW, cardH, customSheet);
     // Campo libero del bleed: aperto con Custom…, o già all'apertura se il valore salvato non è fra quelli pronti.
     const [bleedCustom, setBleedCustom] = useState(() => !BLEED_OPTIONS.includes(bleedMm));
     const upLabel = upscale ? `Upscale ${upscale.count} card${upscale.count > 1 ? 's' : ''} below ${dpi} DPI, 2× with AI (about ${formatEta(upscale.eta)})` : '';
@@ -301,6 +301,7 @@ export default function PageSettings({
                     <strong>Card:</strong> {cardW}×{cardH} mm<br />
                     <strong>Cell:</strong> {totalWmm}×{totalHmm} mm<br />
                     <strong>Grid:</strong> {cols}×{rows} · {perPage}/page
+                    {hasBacks && <><br /><strong>Backs:</strong> a mirrored sheet after each sheet. Print double-sided, flip on the {duplexEdge(orientation)} edge.</>}
                 </div>
             </div>
         </>
