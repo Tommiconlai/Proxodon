@@ -13,7 +13,7 @@ export const DEFAULTS = {
   brackets: true, // Commander bracket nei mazzi, in Community e nei profili
   powerWeights: {}, // scheda Power: pesi dei fattori cambiati a mano ({ S, I, C, W, M }), in tutti i mazzi
   powerFixes: {}, // scheda Power: nome della carta → { add, del, cmc, land } correzioni dei ruoli, in tutti i mazzi
-  powerDecks: {}, // scheda Power: id del mazzo → { strength?, mode?, extra? } scelti per quel mazzo
+  powerDecks: {}, // scheda Power: id del mazzo → { mode?, extra?, S?, I?, C?, W?, M? } (fattori corretti a mano) per quel mazzo
   powerSpellbook: true, // scheda Power: conta anche le combo di Commander Spellbook
   printSide: false, // Print deck: sideboard inclusa di default
   printAdd: false, // Print deck: aggiunge alla coda invece di sostituirla

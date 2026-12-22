@@ -550,7 +550,7 @@ function editorSteps(mobile) {
         await g.wait(1200);
       },
     }]),
-    tabStep('power', 'Power', 'Commander decks only: an index from 0 to 10 and the bracket to declare at the table, from five factors and the official rules. You can change weights, commander strength and card roles.'),
+    tabStep('power', 'Power', 'Commander decks only: an index from 0 to 10 and the bracket to declare at the table, from five factors and the official rules. You can change weights and card roles, or set a factor by hand.'),
     tabStep('dilemmas', 'Dilemmas', 'Ask the community which card fits better: pick 2 to 4 cards (also from the card menu, Dilemma) and write the question. The deck must be public.'),
     tabStep('help', 'Help', 'Ask for help on the whole deck (cuts, upgrades, budget, mana base): players suggest cards to cut and to add, you apply them in one click.'),
   ];

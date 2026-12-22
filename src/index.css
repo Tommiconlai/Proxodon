@@ -3875,7 +3875,6 @@ span.deck-hero-art { cursor: default; }
   .power-note { font-size: 1rem; }
   .power-verdict { gap: 10px; }
   .power-minis { gap: 8px 26px; }
-  .power-mini-cmd { display: none; }
   .power-factors li { grid-template-columns: 116px minmax(0, 1fr) 42px; gap: 10px; min-height: 47px; }
   .power-rules li { min-height: 44px; }
   .power-fold-body { padding-inline: 4px; }

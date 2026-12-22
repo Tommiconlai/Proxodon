@@ -78,11 +78,6 @@ export const FACTORS = [
 ];
 export const DEFAULT_WEIGHTS = { S: 0.3, I: 0.2, C: 0.2, W: 0.2, M: 0.1 };
 
-// Forza del comandante: moltiplica l'indice.
-export const STRENGTHS = [
-  [0.9, 'Weak or theme'], [1, 'Neutral'], [1.1, 'Value engine'], [1.2, 'Wins alone or combo piece'],
-];
-
 // Linee di vittoria: valore della modalità nel fattore W.
 export const WIN_LINES = { combo2fast: 10, combo2: 8, combo3: 6, value: 3.5, combat: 1.5 };
 export const WIN_LABEL = {

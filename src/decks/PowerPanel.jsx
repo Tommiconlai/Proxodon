@@ -3,19 +3,20 @@ import { deckBracket } from './deckModel';
 import { StatFrame } from './DeckStats';
 import { NumField } from './LandPanel';
 import { K, ROLE_CODES, pillDisagrees, powerAnalysis, powerInput, spellbookCombos, toggleRole, withEntry } from './powerAnalysis';
-import { COMBOS, DEFAULT_WEIGHTS, FACTORS, STRENGTHS, TIERS, WIN_LABEL, WIN_LINES, ruleChecks } from './powerRules';
+import { COMBOS, DEFAULT_WEIGHTS, FACTORS, TIERS, WIN_LABEL, WIN_LINES, ruleChecks } from './powerRules';
 import { useOracle } from './useOracle';
 import { IconAlert, IconReplay } from '../components/icons';
 import { MAX_DECK_VIEWS, MAX_POWER_FIXES, setSetting, useSettings } from '../utils/settings';
 
 // Scheda Power, solo Commander (forma A): quadrante con l'indice e il bracket da dichiarare, i cinque fattori, le regole
 // ufficiali; conti, impostazioni e ruoli delle carte in due voci chiuse. Il calcolo sta in powerAnalysis.js.
-// Pesi, correzioni e Spellbook sono preferenze dell'utente, in tutti i mazzi; forza del comandante e linea di vittoria
-// valgono per mazzo (powerDecks), anche guardando i mazzi degli altri: il mazzo non cambia mai.
+// Pesi, correzioni dei ruoli e Spellbook sono preferenze dell'utente, in tutti i mazzi; linea di vittoria e fattori corretti
+// a mano valgono per mazzo (powerDecks), anche guardando i mazzi degli altri: il mazzo non cambia mai.
 
 const f2 = (x) => x.toFixed(2);
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 const count = (rows) => rows.reduce((n, x) => n + (x.card ?? x).qty, 0);
+const HALVES = Array.from({ length: 21 }, (_, i) => i / 2); // un fattore corretto a mano: da 0 a 10, di mezzo punto
 const ROLE_NAME = {
   r: 'Ramp', f: 'Fast mana', x: 'Removal', w: 'Wipe', c: 'Counter', p: 'Protection', z: 'Free', t: 'Tutor', e: 'Draw engine',
   d: 'Single draw', n: 'Extra turn', m: 'Land denial', g: 'Game Changer', T: 'Tapped land', K: 'Sometimes tapped',
@@ -104,7 +105,6 @@ function Hero({ r, own }) {
         <dl className="power-minis">
           <Mini label="Tier" value={r.tier.name} />
           <Mini label="Rules min" value={`B${r.rules.ruleMin}`} />
-          <Mini label="Commander" value={`x ${r.commanderMultiplier.toFixed(1)}`} className="power-mini-cmd" />
           <Mini label="Win line" value={own.mode ? WIN_LABEL[own.mode] : 'Auto'} />
         </dl>
       </div>
@@ -126,7 +126,7 @@ function Factors({ r }) {
           <li key={k}>
             <span>
               <span className="power-name">{name}</span>
-              <span className="power-sub">{Math.round(r.weights[k] * 100)}%, {notes[k]}</span>
+              <span className="power-sub">{Math.round(r.weights[k] * 100)}%, {r.byHand.includes(k) ? `set by you, computed ${f2(r.details[k].value)}` : notes[k]}</span>
             </span>
             <span className="stat-meter" aria-hidden="true"><span style={{ width: `${r.factors[k] * 10}%` }} /></span>
             <span className="power-value">{f2(r.factors[k])}</span>
@@ -190,12 +190,12 @@ function Terms({ r }) {
         <tbody>
           {lines.map(([k, how]) => (
             <tr key={k}>
-              <td>{FACTORS.find(([id]) => id === k)[1]}<span className="power-sub">{how}</span></td>
+              <td>{FACTORS.find(([id]) => id === k)[1]}<span className="power-sub">{how}{r.byHand.includes(k) && ` Set by you: ${f2(r.factors[k])} in place of ${f2(r.details[k].value)}.`}</span></td>
               <td>{f2(r.factors[k])}</td>
             </tr>
           ))}
           <tr className="sum">
-            <td>Power index<span className="power-sub">Weighted sum {f2(r.pRaw)} × commander {r.commanderMultiplier.toFixed(1)}.</span></td>
+            <td>Power index<span className="power-sub">Weighted sum of the five factors{r.byHand.length > 0 ? ', with the ones set by you' : ''}. The commander counts through its roles and combos.</span></td>
             <td>{f2(r.P)}</td>
           </tr>
         </tbody>
@@ -220,13 +220,6 @@ function Controls({ r, own, setDeck, weights, s, combos }) {
       <h4 className="land-h">This deck</h4>
       <div className="land-controls">
         <label className="stat-odds-field">
-          <span>Commander</span>
-          <select value={r.commanderMultiplier} onChange={(e) => { const v = Number(e.target.value); setDeck({ strength: v === 1 ? null : v }); }}>
-            {!STRENGTHS.some(([v]) => v === r.commanderMultiplier) && <option value={r.commanderMultiplier}>x {r.commanderMultiplier}</option>}
-            {STRENGTHS.map(([v, label]) => <option key={v} value={v}>x {v.toFixed(1)}, {label}</option>)}
-          </select>
-        </label>
-        <label className="stat-odds-field">
           <span>Win line</span>
           <select value={own.mode || 'auto'} onChange={(e) => setDeck({ mode: e.target.value === 'auto' ? null : e.target.value })}>
             <option value="auto">Auto: {WIN_LABEL[W.autoMode]}</option>
@@ -234,7 +227,21 @@ function Controls({ r, own, setDeck, weights, s, combos }) {
           </select>
         </label>
         <NumField label="Extra win lines" value={W.extra} min={0} max={6} onChange={(v) => setDeck({ extra: v || null })} />
-        {Object.keys(own).length > 0 && <ResetBtn label="Back to the automatic values for this deck" onClick={() => setDeck({ strength: null, mode: null, extra: null })} />}
+        {(own.mode != null || own.extra != null) && <ResetBtn label="Back to the automatic win line for this deck" onClick={() => setDeck({ mode: null, extra: null })} />}
+      </div>
+      <h4 className="land-h">Factors by hand</h4>
+      <div className="land-controls">
+        {FACTORS.map(([k, name]) => (
+          <label key={k} className="stat-odds-field">
+            <span>{name}</span>
+            <select value={r.byHand.includes(k) ? r.factors[k] : 'auto'} aria-label={`${name} by hand`}
+              onChange={(e) => setDeck({ [k]: e.target.value === 'auto' ? null : Number(e.target.value) })}>
+              <option value="auto">Auto: {f2(r.details[k].value)}</option>
+              {HALVES.map((v) => <option key={v} value={v}>{v.toFixed(1)}</option>)}
+            </select>
+          </label>
+        ))}
+        {r.byHand.length > 0 && <ResetBtn label="Back to the computed factors for this deck" onClick={() => setDeck(Object.fromEntries(r.byHand.map((k) => [k, null])))} />}
       </div>
       <h4 className="land-h">All decks</h4>
       <div className="land-controls">
@@ -249,7 +256,7 @@ function Controls({ r, own, setDeck, weights, s, combos }) {
         <span>Count the combos of Commander Spellbook</span>
       </label>
       <p className="land-note">
-        Weights: only their ratio counts. Everything here stays in your preferences, the deck does not change. Combos: {COMBOS.length} well-known ones
+        Weights: only their ratio counts. A factor set by hand takes the place of the computed one, in this deck only. Everything here stays in your preferences, the deck does not change. Combos: {COMBOS.length} well-known ones
         {combos.data ? <>, plus a copy of <a href="https://commanderspellbook.com" target="_blank" rel="noopener noreferrer">Commander Spellbook</a> with {combos.data.combos.length.toLocaleString('en')} of two or three cards that are infinite or win the game</> : ''}.
         Longer combos do not count.
       </p>
@@ -331,7 +338,8 @@ function PowerPanel({ deck }) {
   const rows = powerInput(deck, oracle);
   if (!rows.length) return <p className="deck-empty deck-empty-big">Add cards to the main deck to see its power.</p>;
   if (loading) return <p className="field-hint" role="status">Loading card data from Scryfall…</p>;
-  const own = s.powerDecks[deck.id] || {};
+  // La forza del comandante salvata prima del 22 dicembre 2026 non conta più: esce al primo cambio di questo mazzo.
+  const { strength: _strength, ...own } = s.powerDecks[deck.id] || {};
   const weights = { ...DEFAULT_WEIGHTS, ...s.powerWeights };
   const r = powerAnalysis({
     cards: rows, settings: { ...own, weights }, fixes: s.powerFixes, combos: combos.data ? spellbookCombos(combos.data, rows) : [],

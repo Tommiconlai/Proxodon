@@ -330,18 +330,20 @@ function declaredBracket(tier, ruleMin) {
 }
 
 /**
- * input: cards = righe { name, qty, commander, oracle (dati Scryfall o null), gc }; settings = { weights, strength, mode, extra };
+ * input: cards = righe { name, qty, commander, oracle (dati Scryfall o null), gc }; settings = { weights, mode, extra, S, I, C, W, M }
+ * (S...M: fattori corretti a mano, da 0 a 10);
  * fixes = correzioni dell'utente per nome { add, del, cmc, land }; combos = combo in più (liste di nomi, da Spellbook).
  */
 export function powerAnalysis({ cards: rows, settings = {}, fixes = {}, combos = [] }) {
   const cards = rows.map((r) => cardRow(r, fixes[r.name]));
   const found = findCombos(cards, combos);
   const details = { S: speed(cards), I: interaction(cards), C: consistency(cards), W: winLine(found, settings), M: manaBase(cards) };
-  const factors = Object.fromEntries(Object.entries(details).map(([k, d]) => [k, d.value]));
+  // Un fattore corretto a mano per questo mazzo prende il posto di quello calcolato.
+  const byHand = Object.keys(details).filter((k) => Number.isFinite(settings[k]));
+  const factors = Object.fromEntries(Object.entries(details).map(([k, d]) => [k, byHand.includes(k) ? clamp(settings[k]) : d.value]));
   const weights = normalWeights(settings.weights ?? DEFAULT_WEIGHTS);
   const pRaw = Object.keys(factors).reduce((n, k) => n + weights[k] * factors[k], 0);
-  const strength = settings.strength ?? 1;
-  const P = clamp(pRaw * strength);
+  const P = clamp(pRaw); // niente moltiplicatore: il comandante conta con i suoi ruoli e le sue combo
   const tier = tierOf(P);
   const gameChangers = cards.filter((c) => has(c, 'g'));
   const rules = {
@@ -352,7 +354,7 @@ export function powerAnalysis({ cards: rows, settings = {}, fixes = {}, combos =
   rules.ruleMin = Math.max(1, ...checks.map((c) => c.min));
   rules.reasons = checks.map((c) => c.text);
   return {
-    cards, unknown: cards.filter((c) => !c.found), factors, details, weights, pRaw, commanderMultiplier: strength, P, tier, rules,
+    cards, unknown: cards.filter((c) => !c.found), factors, byHand, details, weights, pRaw, P, tier, rules,
     declared: declaredBracket(tier, rules.ruleMin),
   };
 }
