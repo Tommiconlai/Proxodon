@@ -323,16 +323,42 @@ export default function App() {
   };
 
   // Fronte/retro. Con almeno un retro l'export mette dopo ogni foglio quello dei retri, a specchio (sheetCells).
-  // "Use as back for all": la carta diventa il retro di tutte le altre ed esce dalla coda.
+  // "Use as back for all": la carta diventa il retro di tutte le altre ed esce dalla coda. Undo come removeWithUndo:
+  // la carta e i retri sostituiti restano vivi (revoke differito) finché il toast li può riportare.
   const handleUseAsBack = (id) => {
-    const src = images.find(it => it.id === id);
+    const idx = images.findIndex(it => it.id === id);
+    const src = images[idx];
     const others = images.filter(it => it.id !== id);
     if (!src || !others.length) return;
     const backs = new Map(others.map(it => [it.id, sideOf(src)]));
-    others.forEach(it => { if (it.back) URL.revokeObjectURL(it.back.preview); });
-    itemUrls(src).forEach(u => URL.revokeObjectURL(u));
+    const oldBacks = new Map(others.map(it => [it.id, it.back]));
+    const freed = [...itemUrls(src), ...others.filter(it => it.back).map(it => it.back.preview)];
+    freed.forEach(u => pendingRevokesRef.current.add(u));
     setImages(prev => prev.filter(it => it.id !== id).map(it => (backs.has(it.id) ? { ...it, back: backs.get(it.id) } : it)));
-    setToast({ kind: 'success', msg: `Back set for ${others.length} card${others.length > 1 ? 's' : ''}. A sheet of backs follows each sheet.` });
+    let undone = false;
+    const undo = () => {
+      if (undone) return; // un secondo clic rimetterebbe la carta due volte
+      undone = true;
+      freed.forEach(u => pendingRevokesRef.current.delete(u));
+      // Tornano come prima solo le carte che hanno ancora il retro messo qui (una separata nel frattempo resta com'è).
+      const live = new Set(imagesRef.current.filter(it => backs.has(it.id) && backs.get(it.id) === it.back).map(it => it.id));
+      backs.forEach((b, cid) => { if (live.has(cid)) URL.revokeObjectURL(b.preview); });
+      oldBacks.forEach((b, cid) => { if (b && !live.has(cid)) URL.revokeObjectURL(b.preview); });
+      setImages(prev => {
+        const next = prev.map(it => (live.has(it.id) ? { ...it, back: oldBacks.get(it.id) } : it));
+        next.splice(Math.min(idx, next.length), 0, src);
+        return next;
+      });
+      setToast(null);
+    };
+    setToast({
+      kind: 'success',
+      msg: `Back set for ${others.length} card${others.length > 1 ? 's' : ''}. A sheet of backs follows each sheet.`,
+      action: { label: 'Undo', onClick: undo },
+    });
+    setTimeout(() => {
+      if (!undone) freed.forEach(u => { URL.revokeObjectURL(u); pendingRevokesRef.current.delete(u); });
+    }, 5300);
   };
   // "Pair as front and back": nell'ordine della coda la 1a carta scelta è il fronte e la 2a il suo retro, poi 3a e 4a...
   const handlePairSides = (ids) => {
