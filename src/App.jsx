@@ -13,7 +13,8 @@ import Toast from './components/Toast';
 import { getSettings, lsGet, lsSet } from './utils/settings';
 import MobileLayout from './components/MobileLayout';
 import { useIsMobile } from './hooks/useIsMobile';
-import { generatePDF, getGridInfo, PAPER_FORMATS, nextBleedMode, CROP_STYLES, CROP_COLOR } from './utils/pdfGenerator';
+import { generatePDF, getGridInfo, PAPER_FORMATS, nextBleedMode, CROP_STYLES, CROP_COLOR, clampBleed } from './utils/pdfGenerator';
+import { readPdfFile, pdfTrimMm, pdfBleedMm } from './utils/pdfPages';
 import { DEFAULT_PROFILE_ID, UPLOAD_ID, getProfileMeta, loadBundledProfileBytes } from './utils/iccProfiles';
 import { fetchScryfallImages } from './utils/scryfall';
 import { IconFile, IconAlert, IconDownload, IconImage, IconPlus, IconX, Wordmark } from './components/icons';
@@ -47,7 +48,7 @@ export default function App() {
     const s = lsGet('ip:format');
     return s && (PAPER_FORMATS[s] || s === 'custom') ? s : 'A3';
   });
-  const [bleedMm, setBleedMm] = useState(() => readNum('ip:bleed', 2));
+  const [bleedMm, setBleedMm] = useState(() => clampBleed(readNum('ip:bleed', 2)));
   const [bleedStyle, setBleedStyle] = useState(() => lsGet('ip:bleedStyle') || 'auto'); // auto | mirror | stretch | black
   const [dpi, setDpi] = useState(() => readNum('ip:dpi', 600));
   // Qualità JPEG dell'export RGB (0.5–1.0). Più bassa = più compressione, file più piccolo.
@@ -165,26 +166,29 @@ export default function App() {
     return () => { document.removeEventListener('mousedown', onDoc); document.removeEventListener('keydown', onKey); };
   }, [helpOpen]);
 
-  // Crea gli item immagine. entries: [{file, bleedMode}].
+  // Crea gli item immagine. entries: [{file, bleedMode}]. pdf = pagina di un PDF (file è solo il JPEG dell'anteprima).
   const addItems = (entries) => {
-    const newItems = entries.map(({ file, bleedMode, name, set, collector, primary }) => ({
+    const newItems = entries.map(({ file, bleedMode, name, set, collector, primary, pdf }) => ({
       file,
       preview: URL.createObjectURL(file),
       id: `${file.name}-${Date.now()}-${Math.random()}`,
       bleedMode: bleedMode || 'none', // 'stretch'/'mirror' per Scryfall, 'none' per upload
       name, set, collector, primary,  // metadati Scryfall per il salvataggio (undefined sugli upload manuali)
+      pdf,
     }));
     setImages(prev => [...prev, ...newItems]);
     setError(null);
+    // Le pagine PDF vanno in stampa vettoriali: niente larghezza in px (avviso bassa risoluzione, upscale) né profilo CMYK.
+    const rasters = newItems.filter((it) => !it.pdf);
     // Decodifica la larghezza nativa (per l'avviso bassa risoluzione vs DPI scelto)
-    newItems.forEach((it) => {
+    rasters.forEach((it) => {
       const probe = new Image();
       probe.onload = () => setImages(prev => prev.map(p => (p.id === it.id ? { ...p, w: probe.naturalWidth } : p)));
       probe.src = it.preview;
     });
     // §2: per i JPEG CMYK nativi, leggi il profilo incorporato (APP2) una volta sola
     // qui in add, per l'avviso "profilo diverso dalla destinazione" nell'export CMYK.
-    newItems.forEach((it) => {
+    rasters.forEach((it) => {
       (async () => {
         try {
           // Prima i 2 byte di testa: solo un JPEG (FF D8) può essere CMYK, un PNG non si legge tutto.
@@ -205,10 +209,39 @@ export default function App() {
     });
   };
 
-  // Upload manuali (drag&drop / file picker): nessuna abbondanza generata.
-  // Upload manuali: nessuna abbondanza generata (carta a misura di taglio).
+  // Upload manuali (drag&drop / file picker): nessuna abbondanza generata (carta a misura di taglio).
   // Per le carte già al vivo: Bleed style → "Bleed in art", o il toggle per-carta.
-  const handleImagesAdded = (files) => addItems(files.map(file => ({ file, bleedMode: 'none' })));
+  // I PDF: una voce per pagina, e la carta prende la misura di taglio della prima pagina (le altre, se diverse,
+  // ci stanno dentro in proporzione). L'abbondanza è quella del PDF, fino al Bleed scelto.
+  const handleImagesAdded = async (files) => {
+    const isPdf = (f) => f.type === 'application/pdf' || /\.pdf$/i.test(f.name);
+    const imgs = files.filter((f) => !isPdf(f));
+    if (imgs.length) addItems(imgs.map(file => ({ file, bleedMode: 'none' })));
+    const pages = [];
+    const failed = [];
+    for (const f of files.filter(isPdf)) {
+      try {
+        pages.push(...await readPdfFile(f, (i, n) => setToast({ kind: 'progress', msg: `Reading ${f.name}${n > 1 ? `, page ${i + 1} of ${n}` : ''}` })));
+      } catch (e) {
+        failed.push(e.message || `Could not read ${f.name}.`);
+      }
+    }
+    if (!pages.length) {
+      if (failed.length) setToast({ kind: 'error', msg: failed[0] });
+      else if (files.some(isPdf)) setToast({ kind: 'error', msg: 'No printable pages in that PDF.' });
+      return;
+    }
+    const [w, h] = pdfTrimMm(pages[0].pdf).map((v) => Math.round(v * 10) / 10);
+    setCardType('custom');
+    setCardW(w);
+    setCardH(h);
+    addItems(pages.map(({ file, pdf }) => ({ file, bleedMode: 'full', pdf })));
+    const bleed = Math.round(pdfBleedMm(pages[0].pdf) * 10) / 10;
+    setToast({
+      kind: failed.length ? 'error' : 'success',
+      msg: `${pages.length} PDF page${pages.length > 1 ? 's' : ''} added. Card size ${w}×${h} mm, ${bleed > 0 ? `${bleed} mm bleed in the PDF` : 'no bleed in the PDF'}.${failed.length ? ` ${failed[0]}` : ''}`,
+    });
+  };
 
   // Rimozione con UNDO: niente revoke immediato. Cattura gli item + indici (puro,
   // da `images` corrente), mostra un toast con azione Undo, e revoca gli object URL
@@ -257,7 +290,9 @@ export default function App() {
   // carta selezionata è senza abbondanza → accendile tutte (stretch); altrimenti
   // spegnile tutte. Un solo setImages + feedback toast.
   const handleBleedMany = (ids) => {
-    const set = new Set(ids);
+    // Le pagine PDF hanno l'abbondanza del PDF: restano fuori.
+    const set = new Set(images.filter(it => ids.includes(it.id) && !it.pdf).map(it => it.id));
+    if (!set.size) { setToast({ kind: 'error', msg: 'PDF pages keep the bleed from the PDF.' }); return; }
     const anyOff = images.some(it => set.has(it.id) && it.bleedMode === 'none');
     // "on" = accendi SOLO le carte senza abbondanza (none→stretch) e PRESERVA mirror/full
     // (es. full-art Scryfall = mirror): niente downgrade silenzioso. "off" = tutte a none.
@@ -266,7 +301,7 @@ export default function App() {
       if (!anyOff) return { ...it, bleedMode: 'none' };
       return it.bleedMode === 'none' ? { ...it, bleedMode: 'stretch' } : it;
     }));
-    setToast({ kind: 'success', msg: `Bleed ${anyOff ? 'on' : 'off'} for ${ids.length} card${ids.length > 1 ? 's' : ''}` });
+    setToast({ kind: 'success', msg: `Bleed ${anyOff ? 'on' : 'off'} for ${set.size} card${set.size > 1 ? 's' : ''}` });
   };
 
   // Duplica una o più carte: ogni copia (object URL nuovo) va subito dopo il suo originale.
@@ -433,7 +468,7 @@ export default function App() {
 
   // Dropzone: drag&drop sull'intera area preview + open() per il bottone "+".
   const { getRootProps, getInputProps, open, isDragActive } = useDropzone({
-    accept: { 'image/*': ['.png', '.jpg', '.jpeg', '.webp'] },
+    accept: { 'image/*': ['.png', '.jpg', '.jpeg', '.webp'], 'application/pdf': ['.pdf'] },
     onDrop: (accepted) => { if (accepted.length > 0) handleImagesAdded(accepted); },
     noClick: true,
     noKeyboard: true,
@@ -542,7 +577,7 @@ export default function App() {
     customSheet, quality, setQuality,
     colorMode, setColorMode, renderIntent, setRenderIntent,
     iccProfileId, setIccProfileId, uploadedIcc, onIccUpload: handleIccUpload, onIccClear: handleIccClear,
-    profileMismatchCount, upscale: upscaleInfo,
+    profileMismatchCount, upscale: upscaleInfo, hasPdf: images.some(i => i.pdf),
   };
   const previewProps = {
     images, formatKey, bleedMm, bleedStyle, dpi, cardW, cardH, showCrop: cropMarks, cropStyle, cropColor,
@@ -594,7 +629,7 @@ export default function App() {
             <div className="help-tooltip" role="tooltip">
               <strong>How it works</strong>
               <ol>
-                <li><b>Add cards</b>. Upload images, or import from Scryfall (paste a card list).</li>
+                <li><b>Add cards</b>. Upload images or PDFs (every page becomes a card, at its own size), or import from Scryfall (paste a card list).</li>
                 <li><b>Set up</b>. Sheet &amp; card size, bleed and crop marks in the sidebar.</li>
                 <li><b>Tweak</b>. Select as many cards as you like, then use the menu: change art, duplicate, bleed, remove. With several cards selected the menu acts on all of them.</li>
                 <li><b>Export</b>. <b>Generate PDF</b> (print-ready).</li>

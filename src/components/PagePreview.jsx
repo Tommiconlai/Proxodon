@@ -1,5 +1,6 @@
 import { useRef, useEffect, useState, useMemo, useCallback } from 'react';
 import { getGridInfo, cropLimits, cropMarkShapes, CROP_COLOR, drawCardWithBleed, resolveBleedMode, bleedLabel } from '../utils/pdfGenerator';
+import { drawPdfPage } from '../utils/pdfPages';
 import CardMenu from './CardMenu';
 import { artName } from '../utils/scryfall';
 import { canUpscale } from '../utils/upscale';
@@ -110,7 +111,10 @@ export function PageCanvas({ pageImages, formatKey, bleedMm, bleedStyle, cardW, 
 
                 if (!empty && imgs[i]) {
                     const mode = resolveBleedMode(pageImages[i]?.bleedMode, bleedStyle);
-                    if (mode !== 'none') {
+                    if (pageImages[i].pdf) {
+                        // Pagina PDF: come nell'export, trim sulla carta e abbondanza del PDF fino al bleed.
+                        drawPdfPage(ctx, imgs[i], pageImages[i].pdf, x + w / 2, y + h / 2, scale, cardW, cardH, bleedMm);
+                    } else if (mode !== 'none') {
                         // Sfondo nero dietro la carta: gli angoli arrotondati
                         // trasparenti dei PNG non lasciano tacche bianche.
                         ctx.fillStyle = '#000000';
@@ -214,7 +218,7 @@ export default function PagePreview({ images, formatKey, bleedMm, bleedStyle, dp
     const pageImages = useMemo(
         () => Array.from({ length: perPage }, (_, i) => {
             const it = images[page * perPage + i];
-            return it ? { src: it.preview, bleedMode: it.bleedMode } : null;
+            return it ? { src: it.preview, bleedMode: it.bleedMode, pdf: it.pdf } : null;
         }),
         [images, perPage, page]
     );
@@ -403,40 +407,43 @@ export default function PagePreview({ images, formatKey, bleedMm, bleedStyle, dp
         const bleed = resolveBleedMode(it.bleedMode, bleedStyle);
         menuSpec = {
             title: cardName(it, images.indexOf(it)),
+            // Pagina PDF: vettoriale e con l'abbondanza sua, niente art Scryfall, upscale o bleed per-carta.
             items: [
-                { key: 'art', Icon: IconImage, label: 'Change art', run: () => onChangeArt(it.id) },
+                { key: 'art', Icon: IconImage, label: 'Change art', run: () => onChangeArt(it.id), disabled: !!it.pdf, note: 'PDF page' },
                 // Upscale AI 2× solo se serve (sotto i px del DPI scelto) e non durante un altro upscale.
                 {
                     key: 'up', Icon: IconSparkles, label: 'Upscale 2× (AI)', run: () => onUpscale(it.id),
                     disabled: upscaling || !canUpscale(it, dpi, cardW),
-                    note: upscaling ? 'running' : it.colorKind === 'cmyk' ? 'CMYK file' : `sharp at ${dpi} DPI`,
+                    note: upscaling ? 'running' : it.pdf ? 'vector' : it.colorKind === 'cmyk' ? 'CMYK file' : `sharp at ${dpi} DPI`,
                 },
                 { key: 'dup', Icon: IconCopy, label: 'Duplicate', run: () => onDuplicate(it.id) },
                 // Resta aperto: ogni click cicla il modo e l'etichetta mostra l'esito.
-                { key: 'bleed', Icon: IconFrame, label: `Bleed: ${bleedLabel(bleed)}`, run: () => onToggleBleed(it.id), keepOpen: true },
+                { key: 'bleed', Icon: IconFrame, label: it.pdf ? 'Bleed: from the PDF' : `Bleed: ${bleedLabel(bleed)}`, run: () => onToggleBleed(it.id), keepOpen: true, disabled: !!it.pdf },
                 { key: 'rm', Icon: IconTrash, label: 'Remove', run: () => onRemove(it.id), danger: true },
             ],
         };
     } else if (menuCards.length > 1) {
         const ids = menuCards.map(i => i.id);
-        // Cambio art multiplo solo se sono tutte la stessa carta (stesso nome di ricerca stampe).
-        const sameCard = new Set(menuCards.map(artName)).size === 1;
-        // Stessa regola di onBleedMany: qualcuna senza abbondanza → accendi, altrimenti spegni.
-        const anyOff = menuCards.some(i => i.bleedMode === 'none');
+        // Cambio art multiplo solo se sono tutte la stessa carta (stesso nome di ricerca stampe) e nessuna è una pagina PDF.
+        const anyPdf = menuCards.some(i => i.pdf);
+        const sameCard = !anyPdf && new Set(menuCards.map(artName)).size === 1;
+        // Stessa regola di onBleedMany (che salta le pagine PDF): qualcuna senza abbondanza → accendi, altrimenti spegni.
+        const rasters = menuCards.filter(i => !i.pdf);
+        const anyOff = rasters.some(i => i.bleedMode === 'none');
         const upCount = menuCards.filter(i => canUpscale(i, dpi, cardW)).length;
         menuSpec = {
             title: `${ids.length} cards selected`,
             items: [
-                { key: 'art', Icon: IconImage, label: 'Change art', run: () => onChangeArt(ids), disabled: !sameCard, note: 'different cards' },
+                { key: 'art', Icon: IconImage, label: 'Change art', run: () => onChangeArt(ids), disabled: !sameCard, note: anyPdf ? 'PDF pages' : 'different cards' },
                 {
                     key: 'up', Icon: IconSparkles,
                     label: `Upscale 2× (AI)${upCount && upCount < ids.length ? `, ${upCount} of ${ids.length}` : ''}`,
                     run: () => onUpscale(ids),
                     disabled: upscaling || !upCount,
-                    note: upscaling ? 'running' : `all sharp at ${dpi} DPI`,
+                    note: upscaling ? 'running' : rasters.length ? `all sharp at ${dpi} DPI` : 'vector',
                 },
                 { key: 'dup', Icon: IconCopy, label: 'Duplicate all', run: () => onDuplicate(ids) },
-                { key: 'bleed', Icon: IconFrame, label: anyOff ? 'Bleed on for all' : 'Bleed off for all', run: () => onBleedMany(ids), keepOpen: true },
+                { key: 'bleed', Icon: IconFrame, label: anyOff ? 'Bleed on for all' : 'Bleed off for all', run: () => onBleedMany(ids), keepOpen: true, disabled: !rasters.length, note: 'PDF pages' },
                 { key: 'rm', Icon: IconTrash, label: 'Remove all', run: () => { onRemoveMany(ids); clearSel(); }, danger: true },
             ],
         };

@@ -1,10 +1,12 @@
-import { PAPER_FORMATS, getGridInfo, CROP_STYLES, CROP_COLOR } from '../utils/pdfGenerator';
+import { useState } from 'react';
+import { PAPER_FORMATS, getGridInfo, CROP_STYLES, CROP_COLOR, MAX_BLEED, clampBleed } from '../utils/pdfGenerator';
 import { formatEta } from '../utils/upscale';
 import { IconSparkles, IconX } from './icons';
 import { BUNDLED_PROFILES, UPLOAD_ID } from '../utils/iccProfiles';
 
 const DPI_OPTIONS = [150, 300, 600, 800, 1000, 1200];
-const BLEED_OPTIONS = [0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0];
+// Valori pronti; Custom… apre il campo libero, da 0 a MAX_BLEED.
+const BLEED_OPTIONS = [0, 0.5, 1.0, 1.5, 2.0, 2.5, 3.0, 5.0];
 const BLEED_STYLE_OPTIONS = [
     { value: 'auto', label: 'Auto (per card)' },
     { value: 'mirror', label: 'Mirror' },
@@ -45,9 +47,11 @@ export default function PageSettings({
     quality = 0.85, setQuality,
     colorMode = 'rgb', setColorMode, renderIntent = 'relative', setRenderIntent,
     iccProfileId = 'fogra39', setIccProfileId, uploadedIcc = null, onIccUpload, onIccClear,
-    profileMismatchCount = 0, upscale = null,
+    profileMismatchCount = 0, upscale = null, hasPdf = false,
 }) {
     const { cols, rows, perPage } = getGridInfo(formatKey, bleedMm, cardW, cardH, customSheet);
+    // Campo libero del bleed: aperto con Custom…, o già all'apertura se il valore salvato non è fra quelli pronti.
+    const [bleedCustom, setBleedCustom] = useState(() => !BLEED_OPTIONS.includes(bleedMm));
     const upLabel = upscale ? `Upscale ${upscale.count} card${upscale.count > 1 ? 's' : ''} below ${dpi} DPI, 2× with AI (about ${formatEta(upscale.eta)})` : '';
     const [pw, ph] = formatKey === 'custom' && customSheet
         ? customSheet.map((v) => Math.round(v * 10) / 10)
@@ -123,12 +127,12 @@ export default function PageSettings({
                         {cardType === 'custom' && (
                             <div className="card-size-custom">
                                 <label>W
-                                    <input type="number" min="20" max="200" step="0.5"
+                                    <input type="number" min="1" max="500" step="0.5"
                                         value={cardW} onChange={e => setCardW(toNum(e.target.value))} />
                                     mm
                                 </label>
                                 <label>H
-                                    <input type="number" min="20" max="200" step="0.5"
+                                    <input type="number" min="1" max="500" step="0.5"
                                         value={cardH} onChange={e => setCardH(toNum(e.target.value))} />
                                     mm
                                 </label>
@@ -136,11 +140,33 @@ export default function PageSettings({
                         )}
                     </div>
 
-                    <SelectField label="Bleed" value={bleedMm} onChange={e => setBleedMm(parseFloat(e.target.value))}>
-                        {BLEED_OPTIONS.map(v => (
-                            <option key={v} value={v}>{v.toFixed(1)} mm</option>
-                        ))}
-                    </SelectField>
+                    <div className="field">
+                        <SelectField label="Bleed" value={bleedCustom ? 'custom' : bleedMm} onChange={e => {
+                            const v = e.target.value;
+                            setBleedCustom(v === 'custom');
+                            if (v !== 'custom') setBleedMm(parseFloat(v));
+                        }}>
+                            {BLEED_OPTIONS.map(v => (
+                                <option key={v} value={v}>{v.toFixed(1)} mm</option>
+                            ))}
+                            <option value="custom">Custom…</option>
+                        </SelectField>
+                        {bleedCustom && (
+                            <>
+                                {/* Fuori limite si ferma al bordo (0 o MAX_BLEED); uscendo dal campo mostra il valore usato. */}
+                                <div className="card-size-custom">
+                                    <label>Custom
+                                        <input type="number" min="0" max={MAX_BLEED} step="0.5" value={bleedMm}
+                                            aria-label={`Custom bleed in mm, 0 to ${MAX_BLEED}`}
+                                            onChange={e => setBleedMm(clampBleed(e.target.value))}
+                                            onBlur={e => { e.target.value = String(bleedMm); }} />
+                                        mm
+                                    </label>
+                                </div>
+                                <p className="field-hint">Per side, from 0 to {MAX_BLEED} mm.</p>
+                            </>
+                        )}
+                    </div>
                 </div>
             </div>
 
@@ -192,6 +218,7 @@ export default function PageSettings({
                                     <option value="relative">Relative Colorimetric + BPC (default)</option>
                                     <option value="perceptual">Perceptual</option>
                                 </SelectField>
+                                {hasPdf && <p className="field-hint">PDF pages go in as vectors with their own colors, not converted. With PDF pages the file is not marked PDF/X-1a.</p>}
                             </div>
                         )}
                     </div>

@@ -6,6 +6,7 @@ import { renderTokenFile, frameLayers } from './renderToken';
 import TokenCard from './TokenCard';
 import { ManaCost } from '../decks/Mana';
 import { saveFile } from '../utils/download';
+import { MAX_BLEED } from '../utils/pdfGenerator';
 import { navigate } from '../hooks/useHashRoute';
 import { IconUpload, IconTrash, IconReplay, IconDownload, IconNavPrint, IconPlus, IconImage, IconCopy, IconX } from '../components/icons';
 
@@ -147,7 +148,7 @@ export default function TokensPage({ onAdd, notify, mobile, bleedMm, setBleedMm,
       </div>
       <div className="field token-bleed">
         <label className="field-label token-range-label" htmlFor={`${id}-bleed`} title="The same bleed as the Print page">Bleed<span>{bleedMm.toFixed(1)} mm</span></label>
-        <input id={`${id}-bleed`} type="range" min="0" max="3" step="0.5" value={bleedMm} style={{ '--fill': `${(bleedMm / 3) * 100}%` }}
+        <input id={`${id}-bleed`} type="range" min="0" max={MAX_BLEED} step="0.5" value={bleedMm} style={{ '--fill': `${(bleedMm / MAX_BLEED) * 100}%` }}
           onChange={(e) => setBleedMm(Number(e.target.value))} aria-valuetext={`${bleedMm} mm`} />
       </div>
       {/* Overlay: la seconda immagine (scontornata) sopra la cornice e i testi. Sync = si muove e si ingrandisce con

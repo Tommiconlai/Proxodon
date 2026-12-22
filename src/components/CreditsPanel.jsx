@@ -44,7 +44,8 @@ const CREDITS = [
   ['Print', [
     ['European Color Initiative', 'https://www.eci.org', 'ICC profiles ISO Coated v2 (© 2000-2006 Heidelberger Druckmaschinen AG), PSO Coated v3 and PSO Uncoated v3 (FOGRA52, © 2015 Heidelberger Druckmaschinen AG), made available by ECI with permission of Heidelberg.'],
     ['Little CMS', 'https://www.littlecms.com', 'color conversion, through lcms-wasm (MIT).'],
-    ['jsPDF and pdf-lib', 'https://github.com/parallax/jsPDF', 'PDF export (MIT).'],
+    ['jsPDF and pdf-lib', 'https://github.com/parallax/jsPDF', 'PDF export and the PDF pages you add, kept as vectors (MIT).'],
+    ['PDF.js', 'https://mozilla.github.io/pdf.js/', 'the preview of the PDF pages you add (Mozilla, Apache-2.0).'],
     ['jpeg-js', 'https://github.com/jpeg-js/jpeg-js', 'CMYK JPEG decoding (Apache-2.0).'],
     ['UpscalerJS', 'https://upscalerjs.com', 'the AI upscale (Kevin Scott, MIT) and its ESRGAN medium model (MIT), bundled with the app, running on TensorFlow.js (Google, Apache-2.0).'],
     ['ESRGAN', 'https://arxiv.org/abs/1809.00219', 'the model architecture: Xintao Wang et al., ESRGAN: Enhanced Super-Resolution Generative Adversarial Networks (2018).'],

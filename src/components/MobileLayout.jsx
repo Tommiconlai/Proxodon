@@ -53,7 +53,7 @@ export default function MobileLayout({ settingsProps, previewProps, actions, add
         <button type="button" className="help-tooltip-close" aria-label="Close help" title="Close help" onClick={() => setHelpOpen(false)}>✕</button>
         <strong>How it works</strong>
         <ol>
-          <li><b>Add cards</b>. Tap <b>＋</b> at the top to upload images or import from Scryfall (a card list).</li>
+          <li><b>Add cards</b>. Tap <b>＋</b> at the top to upload images or PDFs (every page becomes a card, at its own size), or import from Scryfall (a card list).</li>
           <li><b>Set up</b>. <b>Settings</b> (the sliders at the top): sheet &amp; card size, bleed, crop marks, CMYK.</li>
           <li><b>Tweak</b>. Select as many cards as you like, then long-press for the menu: change art, duplicate, bleed, remove. With several selected the menu acts on all of them.</li>
           <li><b>Export</b>. <b>Export</b> (the PDF at the top right) for <b>Generate PDF</b>.</li>
@@ -88,7 +88,7 @@ export default function MobileLayout({ settingsProps, previewProps, actions, add
                   <div className="sheet" onClick={(e) => e.stopPropagation()} role="menu">
                     <div className="sheet-handle" />
                     <label role="menuitem" className="sheet-upload">
-                      <input type="file" accept="image/*" multiple hidden
+                      <input type="file" accept="image/*,application/pdf,.pdf" multiple hidden
                         onChange={(e) => { const fs = [...e.target.files]; e.target.value = ''; setAddOpen(false); if (fs.length) addMenu.onFiles(fs); }} />
                       <IconImage size={18} /> Upload files
                     </label>

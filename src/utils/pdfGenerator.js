@@ -5,10 +5,15 @@
  * Orientamento: auto-calcolato per massimizzare il numero di immagini.
  */
 import { saveFile } from './download.js';
+import { stampPdfPages } from './pdfPages.js';
 
 export const CARD_W = 63;   // mm
 export const CARD_H = 88;   // mm
 export const PAGE_MARGIN = 4; // mm
+// Bleed massimo (mm): i PDF da tipografia arrivano fino a 5, oltre 10 è spazio tra le carte più che abbondanza.
+export const MAX_BLEED = 10;
+// Valore di bleed scritto o salvato → numero fra 0 e MAX_BLEED (vuoto o non numerico = 0).
+export const clampBleed = (v) => { const n = Number(v); return Number.isFinite(n) ? Math.min(MAX_BLEED, Math.max(0, n)) : 0; };
 
 export const PAPER_FORMATS = {
   'A4': [210, 297],
@@ -317,9 +322,9 @@ function compressImage(img, cellWmm, cellHmm, dpi, bleedMm, bleedMode, quality =
 }
 
 /**
- * Genera e scarica il PDF.
+ * Costruisce il PDF RGB (byte). Le pagine PDF della coda le aggiunge pdf-lib alla fine, vettoriali.
  */
-export async function generatePDF(items, formatKey, bleedMm, dpi = 600, bleedStyle = 'auto', cardW = CARD_W, cardH = CARD_H, cropMarks = true, cropStyle = 'lines', cropColor = CROP_COLOR, customSheet = null, quality = 0.85, onProgress = null, signal = null) {
+export async function buildPdfBytes(items, formatKey, bleedMm, dpi = 600, bleedStyle = 'auto', cardW = CARD_W, cardH = CARD_H, cropMarks = true, cropStyle = 'lines', cropColor = CROP_COLOR, customSheet = null, quality = 0.85, onProgress = null, signal = null) {
   if (!items || items.length === 0) throw new Error('No images selected.');
 
   const { cols, rows, cellW, cellH, pageW, pageH, orientation, offsetX, offsetY } = getGridInfo(formatKey, bleedMm, cardW, cardH, customSheet);
@@ -340,6 +345,7 @@ export async function generatePDF(items, formatKey, bleedMm, dpi = 600, bleedSty
 
   let imgIndex = 0;
   const perPage = cols * rows;
+  const pdfCells = []; // celle delle pagine PDF: jsPDF le lascia vuote, le riempie pdf-lib alla fine
 
   while (imgIndex < items.length) {
     if (imgIndex > 0) doc.addPage([pageW, pageH], orientation);
@@ -356,16 +362,18 @@ export async function generatePDF(items, formatKey, bleedMm, dpi = 600, bleedSty
       // che App riconosce per non mostrarlo come errore.
       if (signal?.aborted) throw new DOMException('Export canceled.', 'AbortError');
 
-      // Carica, ridimensiona e comprimi prima di passare a jsPDF
       const item = items[imgIndex];
-      const imgEl = await createImageBitmap(item.file).catch(() => { throw new Error(`Cannot load ${item.file.name}`); });
-      const mode = resolveBleedMode(item.bleedMode, bleedStyle);
-      const jpeg = compressImage(imgEl, cellW, cellH, dpi, bleedMm, mode, quality);
-      imgEl.close();
-      doc.addImage(jpeg, 'JPEG', x, y, cellW, cellH);
-      if (cropMarks) {
-        const limits = cropLimits(col, row, cols, rows, offsetX, offsetY, bleedMm);
-        drawCropMarks(doc, cropMarkShapes(cropStyle, x, y, bleedMm, limits, cardW, cardH), cropColor);
+      const marks = cropMarks && cropMarkShapes(cropStyle, x, y, bleedMm, cropLimits(col, row, cols, rows, offsetX, offsetY, bleedMm), cardW, cardH);
+      if (item.pdf) {
+        pdfCells.push({ item, sheet: doc.getNumberOfPages() - 1, x, y, marks });
+      } else {
+        // Carica, ridimensiona e comprimi prima di passare a jsPDF
+        const imgEl = await createImageBitmap(item.file).catch(() => { throw new Error(`Cannot load ${item.file.name}`); });
+        const mode = resolveBleedMode(item.bleedMode, bleedStyle);
+        const jpeg = compressImage(imgEl, cellW, cellH, dpi, bleedMm, mode, quality);
+        imgEl.close();
+        doc.addImage(jpeg, 'JPEG', x, y, cellW, cellH);
+        if (marks) drawCropMarks(doc, marks, cropColor);
       }
 
       posOnPage++;
@@ -374,7 +382,15 @@ export async function generatePDF(items, formatKey, bleedMm, dpi = 600, bleedSty
     }
   }
 
+  const bytes = doc.output('arraybuffer');
+  if (!pdfCells.length) return bytes;
+  return stampPdfPages(bytes, pdfCells, { cardW, cardH, bleedMm, cellW, cellH, pageH, cropRgb: hexRgb(cropColor).map((v) => v / 255) });
+}
+
+/** Genera e scarica il PDF RGB (stessi argomenti di buildPdfBytes). */
+export async function generatePDF(...args) {
+  const bytes = await buildPdfBytes(...args);
   const ts = new Date().toISOString().slice(0, 16).replace('T', '_').replace(':', '-');
-  await saveFile(`proxies_${formatKey}_${ts}.pdf`, doc.output('blob'));
+  await saveFile(`proxies_${args[1]}_${ts}.pdf`, new Blob([bytes], { type: 'application/pdf' }));
 }
 

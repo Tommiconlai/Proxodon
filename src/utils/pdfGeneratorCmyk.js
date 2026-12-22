@@ -9,6 +9,8 @@
  * Geometria riusata da pdfGenerator.js (getGridInfo/cropMarkShapes/drawCardWithBleed):
  * è pura matematica di layout, indipendente dallo spazio colore.
  *
+ * Le pagine PDF della coda entrano vettoriali, con i loro colori (pdfPages.js): con loro il file non si dichiara PDF/X-1a.
+ *
  * v1 = solo arte RGB (Scryfall/upload RGB) -> CMYK via lcms (profilo tipografia).
  * I file già CMYK nativi (senza canvas) sono Fase 2, non ancora gestiti.
  *
@@ -21,8 +23,7 @@ import { getGridInfo, cropLimits, cropMarkShapes, hexRgb, CROP_COLOR, resolveBle
 import { isCmykJpeg, cmykCellBuffer } from './cmykRaster.js';
 import { decodeCMYK } from './vendor/jpegCmykDecoder.js';
 import { saveFile } from './download.js';
-
-const MM_TO_PT = 72 / 25.4;
+import { embedPdfPages, drawCropMarksPdf, MM_PT as MM_TO_PT } from './pdfPages.js';
 
 /**
  * Renderizza una carta (cella intera trim+bleed) su canvas RGB e ne ritorna il
@@ -53,17 +54,12 @@ function renderCellRGBA(img, cellWmm, cellHmm, dpi, bleedMm, bleedMode) {
 }
 
 /**
- * Disegna i crocini di taglio (cropMarkShapes, mm da alto-sx) su una pagina pdf-lib (pt da basso-sx).
- * Colore scelto in CMYK con il nero estratto per primo: i grigi (default) vanno su una sola lastra, la K.
+ * Colore dei crocini in CMYK con il nero estratto per primo: i grigi (default) vanno su una sola lastra, la K.
  */
-function drawCropMarksPdf(page, ops, { segs, dots }, hex, pageHpt) {
-  const thickness = 0.15 * MM_TO_PT;
+function cropCmyk(cmyk, hex) {
   const [r, g, b] = hexRgb(hex).map((v) => v / 255);
   const k = 1 - Math.max(r, g, b);
-  const color = k >= 1 ? ops.cmyk(0, 0, 0, 1) : ops.cmyk((1 - r - k) / (1 - k), (1 - g - k) / (1 - k), (1 - b - k) / (1 - k), k);
-  const P = (xmm, ymmTop) => ({ x: xmm * MM_TO_PT, y: pageHpt - ymmTop * MM_TO_PT });
-  for (const [x1, y1, x2, y2] of segs) page.drawLine({ start: P(x1, y1), end: P(x2, y2), thickness, color });
-  for (const [x, y, rad] of dots) page.drawCircle({ ...P(x, y), size: rad * MM_TO_PT, color });
+  return k >= 1 ? cmyk(0, 0, 0, 1) : cmyk((1 - r - k) / (1 - k), (1 - g - k) / (1 - k), (1 - b - k) / (1 - k), k);
 }
 
 /**
@@ -97,7 +93,9 @@ export async function buildCmykPdfBytes(items, formatKey, bleedMm, dpi = 300, bl
   doc.setCreationDate(now);
   doc.setModificationDate(now);
   const info = doc.getInfoDict();
-  info.set(PDFName.of('GTS_PDFXVersion'), PDFString.of('PDF/X-1a:2003'));
+  // Con pagine PDF dentro (colori, font e trasparenze loro, mai controllati) il file non si dichiara PDF/X-1a.
+  const hasPdf = items.some((it) => it.pdf);
+  if (!hasPdf) info.set(PDFName.of('GTS_PDFXVersion'), PDFString.of('PDF/X-1a:2003'));
   info.set(PDFName.of('Trapped'), PDFName.of('False')); // /False (mai /Unknown)
   // ID del file nel trailer, obbligatorio in PDF/X (pdf-lib non lo scrive): due volte lo stesso, 16 byte a caso.
   // GTS_PDFXConformance no: nel registro CGATS vale solo per le versioni 2001, per la 2003 basta GTS_PDFXVersion.
@@ -121,7 +119,9 @@ export async function buildCmykPdfBytes(items, formatKey, bleedMm, dpi = 300, bl
   });
   doc.catalog.set(PDFName.of('OutputIntents'), doc.context.obj([outputIntent]));
 
-  const ops = { cmyk };
+  const markColor = cropCmyk(cmyk, cropColor);
+  // Pagine PDF della coda: incorporate una volta, vettoriali e con i loro colori (non convertiti).
+  const pdfDraw = hasPdf ? await embedPdfPages(doc, items, cardW, cardH, bleedMm) : null;
   const pageWpt = pageW * MM_TO_PT;
   const pageHpt = pageH * MM_TO_PT;
 
@@ -150,53 +150,58 @@ export async function buildCmykPdfBytes(items, formatKey, bleedMm, dpi = 300, bl
         if (signal?.aborted) { throw new DOMException('Export canceled.', 'AbortError'); }
 
         const item = items[imgIndex];
-        const mode = resolveBleedMode(item.bleedMode, bleedStyle);
+        if (item.pdf) {
+          // Pagina PDF: vettoriale, centro del trim sul centro della cella.
+          pdfDraw.get(item.pdf.key)(page, (xmm + cellW / 2) * MM_TO_PT, pageHpt - (ymm + cellH / 2) * MM_TO_PT);
+        } else {
+          const mode = resolveBleedMode(item.bleedMode, bleedStyle);
 
-        // Routing per spazio colore (Fase 2): JPEG CMYK nativo → canali grezzi,
-        // niente conversione (numeri preservati); tutto il resto → RGB su canvas + lcms.
-        const raw = new Uint8Array(await item.file.arrayBuffer());
-        const key = `${mode}|${new Uint8Array(await crypto.subtle.digest('SHA-1', raw)).join(',')}`;
-        let imgRef = embedded.get(key);
-        if (!imgRef) {
-          let cmykBytes, w, h;
-          if (isCmykJpeg(raw)) {
-            const dec = decodeCMYK(raw); // {width,height,data} DeviceCMYK (0=no ink)
-            const cell = cmykCellBuffer(dec, cardW, cardH, bleedMm, mode);
-            cmykBytes = cell.data; w = cell.w; h = cell.h;
-          } else {
-            const imgEl = await createImageBitmap(item.file).catch(() => { throw new Error(`Cannot load ${item.file.name}`); });
-            const cell = renderCellRGBA(imgEl, cellW, cellH, dpi, bleedMm, mode);
-            imgEl.close();
-            cmykBytes = (await getConv()).convert(cell.data, cell.w * cell.h); // RGBA → CMYK 8-bit
-            w = cell.w; h = cell.h;
+          // Routing per spazio colore (Fase 2): JPEG CMYK nativo → canali grezzi,
+          // niente conversione (numeri preservati); tutto il resto → RGB su canvas + lcms.
+          const raw = new Uint8Array(await item.file.arrayBuffer());
+          const key = `${mode}|${new Uint8Array(await crypto.subtle.digest('SHA-1', raw)).join(',')}`;
+          let imgRef = embedded.get(key);
+          if (!imgRef) {
+            let cmykBytes, w, h;
+            if (isCmykJpeg(raw)) {
+              const dec = decodeCMYK(raw); // {width,height,data} DeviceCMYK (0=no ink)
+              const cell = cmykCellBuffer(dec, cardW, cardH, bleedMm, mode);
+              cmykBytes = cell.data; w = cell.w; h = cell.h;
+            } else {
+              const imgEl = await createImageBitmap(item.file).catch(() => { throw new Error(`Cannot load ${item.file.name}`); });
+              const cell = renderCellRGBA(imgEl, cellW, cellH, dpi, bleedMm, mode);
+              imgEl.close();
+              cmykBytes = (await getConv()).convert(cell.data, cell.w * cell.h); // RGBA → CMYK 8-bit
+              w = cell.w; h = cell.h;
+            }
+
+            const imgStream = doc.context.flateStream(cmykBytes, {
+              Type: 'XObject',
+              Subtype: 'Image',
+              Width: w,
+              Height: h,
+              ColorSpace: 'DeviceCMYK',
+              BitsPerComponent: 8,
+            });
+            imgRef = doc.context.register(imgStream);
+            embedded.set(key, imgRef);
           }
+          const name = page.node.newXObject('Im', imgRef);
 
-          const imgStream = doc.context.flateStream(cmykBytes, {
-            Type: 'XObject',
-            Subtype: 'Image',
-            Width: w,
-            Height: h,
-            ColorSpace: 'DeviceCMYK',
-            BitsPerComponent: 8,
-          });
-          imgRef = doc.context.register(imgStream);
-          embedded.set(key, imgRef);
+          // Posiziona: angolo basso-sx della cella in pt; matrice = scala cella.
+          const xPt = xmm * MM_TO_PT;
+          const yPt = pageHpt - (ymm + cellH) * MM_TO_PT;
+          page.pushOperators(
+            pushGraphicsState(),
+            concatTransformationMatrix(cellW * MM_TO_PT, 0, 0, cellH * MM_TO_PT, xPt, yPt),
+            drawObject(name),
+            popGraphicsState(),
+          );
         }
-        const name = page.node.newXObject('Im', imgRef);
-
-        // Posiziona: angolo basso-sx della cella in pt; matrice = scala cella.
-        const xPt = xmm * MM_TO_PT;
-        const yPt = pageHpt - (ymm + cellH) * MM_TO_PT;
-        page.pushOperators(
-          pushGraphicsState(),
-          concatTransformationMatrix(cellW * MM_TO_PT, 0, 0, cellH * MM_TO_PT, xPt, yPt),
-          drawObject(name),
-          popGraphicsState(),
-        );
 
         if (cropMarks) {
           const limits = cropLimits(col, row, cols, rows, offsetX, offsetY, bleedMm);
-          drawCropMarksPdf(page, ops, cropMarkShapes(cropStyle, xmm, ymm, bleedMm, limits, cardW, cardH), cropColor, pageHpt);
+          drawCropMarksPdf(page, cropMarkShapes(cropStyle, xmm, ymm, bleedMm, limits, cardW, cardH), markColor, pageHpt);
         }
 
         posOnPage++;
@@ -212,8 +217,8 @@ export async function buildCmykPdfBytes(items, formatKey, bleedMm, dpi = 300, bl
   // object/xref stream sono feature PDF 1.5+, VIETATE in PDF/X-1a:2003 (PDF 1.4).
   const bytes = await doc.save({ useObjectStreams: false });
   // pdf-lib hardcoda l'header a "%PDF-1.7" (nessuna API per cambiarlo); PDF/X-1a:2003
-  // richiede 1.4. Non usiamo feature >1.4, quindi correggiamo il solo byte minor.
-  if (bytes[0] === 0x25 && bytes[5] === 0x31 && bytes[6] === 0x2e) bytes[7] = 0x34; // "%PDF-1.x" → "1.4"
+  // richiede 1.4. Non usiamo feature >1.4, quindi correggiamo il solo byte minor (non con pagine PDF: possono averne).
+  if (!hasPdf && bytes[0] === 0x25 && bytes[5] === 0x31 && bytes[6] === 0x2e) bytes[7] = 0x34; // "%PDF-1.x" → "1.4"
 
   return { bytes, ts: now.toISOString().slice(0, 16).replace('T', '_').replace(':', '-') };
 }
