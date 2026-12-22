@@ -3803,6 +3803,7 @@ span.deck-hero-art { cursor: default; }
 .power-p { font-family: var(--font-display); font-size: 66px; font-weight: 600; fill: var(--cyan); }
 .power-out { font-family: var(--font-mono); font-size: 12px; letter-spacing: 0.1em; fill: var(--text-muted); }
 .power-verdict { display: flex; flex-direction: column; gap: 18px; min-width: 0; }
+.power-brackets { display: flex; flex-wrap: wrap; gap: 12px 36px; }
 .power-declare { display: flex; align-items: center; gap: 16px; }
 .power-label { font-family: var(--font-mono); font-size: 0.72rem; letter-spacing: 0.1em; text-transform: uppercase; color: var(--text-muted); }
 .power-chip {
@@ -3870,6 +3871,7 @@ span.deck-hero-art { cursor: default; }
   .power-rule-label { font-size: 14px; }
   .power-p { font-size: 72px; }
   .power-out { font-size: 14px; }
+  .power-brackets { flex-direction: column; gap: 10px; }
   .power-declare { justify-content: space-between; }
   .power-chip { height: 40px; padding: 0 16px; font-size: 22px; }
   .power-note { font-size: 1rem; }
@@ -4436,6 +4438,7 @@ button.deck-bracket::after { content: ''; position: absolute; inset: -10px 0; }
 button.deck-bracket:hover, button.deck-bracket[aria-expanded="true"] { border-color: var(--cyan); }
 button.deck-bracket.off:hover, button.deck-bracket.off[aria-expanded="true"] { border-color: rgba(255, 255, 255, 0.6); }
 button.deck-bracket:focus-visible { outline: none; box-shadow: var(--focus-ring); }
+.deck-bracket.deck-power { border-color: rgba(255, 46, 150, 0.45); color: var(--accent); } /* bracket per potenza (PowerBracket) */
 /* Menu del bracket: le stesse pillole in colonna, larghe uguali; la scelta attuale piena e con alone. */
 .card-menu.bracket-menu {
   min-width: 0; padding: 8px; gap: 6px; border: 1px solid rgba(0, 229, 255, 0.22); border-radius: 18px;

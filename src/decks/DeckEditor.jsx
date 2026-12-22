@@ -11,6 +11,7 @@ import DeckTokens from './DeckTokens';
 import { ToGroupListDialog } from './GroupLists';
 import ShareLink from './ShareLink';
 import { DeckBand, DeckTitle, DeckCount, DeckTopBar, DeckTagList, DeckBracket } from './DeckTabs';
+import { PowerBracket } from './PowerPanel';
 import { DeckDilemmas } from './Dilemmas';
 import { DeckHelps } from './HelpRequests';
 import CardSearch from './CardSearch';
@@ -144,6 +145,7 @@ export default function DeckEditor({ uid, id, notify, printQueueCount, onPrintDe
             <DeckTitle by={owner}>
               {name}
               <DeckBracket deck={deck} update={update} />
+              <PowerBracket deck={deck} />
               {deck.public && <span className="deck-likes" role="img" aria-label={`${likes} ${likes === 1 ? 'like' : 'likes'}`} title={`${likes} ${likes === 1 ? 'like' : 'likes'}`}><IconDeckHeart />{likes > 0 && <span>{likes}</span>}</span>}
             </DeckTitle>
             <div className="deck-hero-search">
@@ -163,7 +165,7 @@ export default function DeckEditor({ uid, id, notify, printQueueCount, onPrintDe
           )}
         </button>
         <div className="deck-hero-content">
-          {mobile && <div className="deck-hero-title">{name}<DeckBracket deck={deck} update={update} /></div>}
+          {mobile && <div className="deck-hero-title">{name}<DeckBracket deck={deck} update={update} /><PowerBracket deck={deck} /></div>}
           <DeckTagList deck={deck} />
           <div className="deck-hero-meta">
             {mobile && format}

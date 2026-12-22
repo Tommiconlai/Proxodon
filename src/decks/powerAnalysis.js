@@ -1,12 +1,14 @@
 /**
- * Calcolatore di potenza Commander (logica pura, niente React né DOM; spec calcolatore-potenza-commander).
- * Lista → ruoli di ogni carta → fattori S, I, C, W, M → indice P → fascia. Le regole ufficiali danno il bracket minimo;
- * il più alto dei due è il bracket da dichiarare. Liste fisse, fasce e regole dei bracket stanno in powerRules.js.
+ * Calcolatore di potenza Commander (logica pura, niente React né DOM; spec calcolatore-potenza-commander, aggiornata da
+ * proxodon-aggiornamento-calcolatore il 22 dicembre 2026). Lista → ruoli di ogni carta → fattori S, I, C, W, M → indice P
+ * → fascia per potenza. Le regole ufficiali danno il bracket per regole: i due restano distinti. S viene dalla simulazione
+ * di powerSpeed.js. Liste fisse, fasce e regole dei bracket stanno in powerRules.js.
  * I dati Oracle arrivano dalla cache di scryfallSearch, come per l'analisi delle terre.
  */
 import { manaValue, mdfcLandFace } from './landAnalysis.js';
+import { SPEED, classify, simulateMana, speedOf } from './powerSpeed.js';
 import {
-  COMBOS, DEFAULT_WEIGHTS, FAST_EXTRA, FAST_MANA_GC, GAME_CHANGERS, MLD, NOT_FAST, TIERS, TUTOR_EXTRA, WIN_LINES, ruleChecks, tierOf,
+  COMBOS, DEFAULT_WEIGHTS, FAST_EXTRA, FAST_MANA_GC, GAME_CHANGERS, MLD, NOT_FAST, TUTOR_EXTRA, WIN_LINES, edgeOf, ruleChecks, tierOf,
 } from './powerRules.js';
 
 // Il testo è già preparato: minuscolo, nome della carta sostituito da "~", reminder text tolto.
@@ -53,7 +55,7 @@ const ENGINE_STARTS = ['whenever', 'at the beginning', 'at the start', 'you may 
 
 // I codici dei ruoli, nell'ordine in cui si mostrano.
 export const ROLE_CODES = 'rfxwcpztednmgTK';
-export const K = { rampBonus: 0.03, sTop: 4.2, sSpan: 2.7, iDiv: 2, cScale: 0.8, mLand: 6, mFastCap: 4 };
+export const K = { sBase: SPEED.base, sStep: SPEED.step, iDiv: 2, cScale: 0.8, mLand: 6, mFastCap: 4 };
 const clamp = (v) => Math.min(10, Math.max(0, v));
 
 // Confronto dei nomi: accenti tolti, apostrofi tipografici dritti, minuscolo, spazi compattati.
@@ -208,18 +210,35 @@ export function powerInput(deck, oracle) {
   return [...by.values()];
 }
 
+// La carta per la Velocità, come la vuole powerSpeed.js: { mv, type, text } classificata. Le MDFC magia // terra si giocano
+// come la loro terra, tappata o no secondo il testo della faccia terra (scelta dell'utente, 22 dicembre 2026); le altre
+// carte a due facce con la faccia frontale. Non trovata: CMC e Land indicati dall'utente. Poi le correzioni dei ruoli,
+// solo dove l'utente li ha cambiati: ramp acceso (1 mana, da creatura il turno dopo) o spento, terra tappata (T) o no.
+function speedCard(o, card) {
+  const landFace = o && mdfcLandFace(o);
+  const f = landFace || o?.card_faces?.[0] || o;
+  const sim = classify(o ? { mv: landFace ? 0 : card.cmc, type: f.type_line ?? '', text: f.oracle_text ?? o.oracle_text ?? '' }
+    : { mv: card.cmc, type: card.land ? 'Land' : '', text: '' });
+  const changed = (r) => card.auto.includes(r) !== card.roles.includes(r);
+  if (sim.k !== 'land' && changed('r')) {
+    return card.roles.includes('r') ? { k: 'mana', mv: card.cmc, amt: 1, delay: /\bCreature\b/.test(card.type) } : { k: 'other', mv: card.cmc };
+  }
+  return sim.k === 'land' && (changed('T') || changed('K')) ? { ...sim, tapped: card.roles.includes('T') } : sim;
+}
+
 // Una carta del mazzo con i ruoli effettivi. Non trovata: non terra a CMC 0 senza ruoli, finché l'utente non dice CMC e tipo.
 function cardRow(row, fix) {
   const found = !!row.oracle;
   const front = found ? frontOf(row.oracle) : { cmc: 0, land: false, type: '' };
   const auto = found ? cardRoles(row.oracle, row.gc) : row.gc ? 'g' : '';
   const fixed = !!fix && Object.keys(fix).length > 0;
-  return {
+  const card = {
     name: row.name, qty: row.qty, commander: !!row.commander, found, fixed, auto, roles: fixedRoles(auto, fix), type: front.type,
     cmc: fix?.cmc ?? front.cmc, land: fix?.land ?? front.land,
     // MDFC con un lato terra: qui una terra intera (scelta dell'utente), con i ruoli della faccia magia.
     mdfc: found && !!mdfcLandFace(row.oracle),
   };
+  return { ...card, sim: speedCard(row.oracle, card) };
 }
 
 const COMBO_ORDER = ['combo2fast', 'combo2', 'combo3'];
@@ -271,15 +290,25 @@ const interactionWeight = (c) => {
   return c.cmc <= 3 ? 0.5 : 0.25;
 };
 
-function speed(cards) {
-  const spells = cards.filter((c) => !c.land && !c.commander);
-  const counted = spells.filter((c) => !c.mdfc); // le MDFC con un lato terra sono terre: fuori dal costo medio, il ramp resta
-  const nonLands = counted.reduce((n, c) => n + c.qty, 0);
-  const avgMV = nonLands ? counted.reduce((n, c) => n + c.cmc * c.qty, 0) / nonLands : 0;
-  const cheapCards = spells.filter((c) => has(c, 'r') && c.cmc <= 2);
-  const cheap = cheapCards.reduce((n, c) => n + c.qty, 0);
-  const effMV = avgMV - K.rampBonus * cheap;
-  return { value: nonLands ? clamp(10 * (K.sTop - effMV) / K.sSpan) : 0, avgMV, nonLands, cheap, effMV, cheapCards };
+// Simulazioni fatte qui (Node, self-check): per lista, le ultime 20. Nella pagina il mana arriva dal worker (usePower).
+const simulated = new Map();
+const simulateOnce = (key, lib) => {
+  if (!simulated.has(key)) {
+    simulated.set(key, simulateMana(lib.slice()));
+    if (simulated.size > 20) simulated.delete(simulated.keys().next().value);
+  }
+  return simulated.get(key);
+};
+
+// Velocità (spec §2): le carte senza i comandanti, una voce per copia, in ordine di nome (così lo stesso mazzo dà sempre lo
+// stesso numero); mana medio entro il turno 4 dal modulo, S = (mana − 9) ÷ 0,8. lookup(key, lib) = il mana già noto o
+// undefined (in attesa: S 0, pending); senza lookup la simulazione gira qui, una volta per lista.
+function speed(cards, lookup) {
+  const deck = cards.filter((c) => !c.commander).sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  const lib = deck.flatMap((c) => Array.from({ length: c.qty }, () => ({ ...c.sim })));
+  const key = JSON.stringify(lib);
+  const mana = lookup ? lookup(key, lib) : simulateOnce(key, lib);
+  return { value: mana == null ? 0 : speedOf(mana), mana, key, lib, ramp: deck.filter((c) => c.sim.k === 'mana'), size: lib.length };
 }
 
 function interaction(cards) {
@@ -320,24 +349,16 @@ function normalWeights(w) {
   return sum ? Object.fromEntries(Object.entries(raw).map(([k, v]) => [k, v / sum])) : DEFAULT_WEIGHTS;
 }
 
-function declaredBracket(tier, ruleMin) {
-  const value = Math.max(ruleMin, tier.value);
-  const label = TIERS.find((t) => t.value === value).label;
-  let note = 'Rules and power agree.';
-  if (tier.value > ruleMin && tier.value >= 3) note = `Follows the rules of B${ruleMin} but plays like ${tier.name}: declare it as ${label}.`;
-  else if (tier.value < ruleMin) note = `Power is ${tier.name} but the rules push it to at least B${ruleMin}.`;
-  return { value, label, note };
-}
-
 /**
  * input: cards = righe { name, qty, commander, oracle (dati Scryfall o null), gc }; settings = { weights, mode, extra, S, I, C, W, M }
  * (S...M: fattori corretti a mano, da 0 a 10);
- * fixes = correzioni dell'utente per nome { add, del, cmc, land }; combos = combo in più (liste di nomi, da Spellbook).
+ * fixes = correzioni dell'utente per nome { add, del, cmc, land }; combos = combo in più (liste di nomi, da Spellbook);
+ * mana = lookup(key, lib) del mana già simulato altrove (vedi speed), facoltativo.
  */
-export function powerAnalysis({ cards: rows, settings = {}, fixes = {}, combos = [] }) {
+export function powerAnalysis({ cards: rows, settings = {}, fixes = {}, combos = [], mana }) {
   const cards = rows.map((r) => cardRow(r, fixes[r.name]));
   const found = findCombos(cards, combos);
-  const details = { S: speed(cards), I: interaction(cards), C: consistency(cards), W: winLine(found, settings), M: manaBase(cards) };
+  const details = { S: speed(cards, mana), I: interaction(cards), C: consistency(cards), W: winLine(found, settings), M: manaBase(cards) };
   // Un fattore corretto a mano per questo mazzo prende il posto di quello calcolato.
   const byHand = Object.keys(details).filter((k) => Number.isFinite(settings[k]));
   const factors = Object.fromEntries(Object.entries(details).map(([k, d]) => [k, byHand.includes(k) ? clamp(settings[k]) : d.value]));
@@ -350,17 +371,18 @@ export function powerAnalysis({ cards: rows, settings = {}, fixes = {}, combos =
     gameChangers, fastGameChangers: gameChangers.filter((c) => inList(FAST_GC_SET, c.name)), mld: cards.filter((c) => has(c, 'm')),
     extraTurns: cards.filter((c) => has(c, 'n')), twoCardCombos: found.filter((c) => c.cards.length === 2),
   };
-  const checks = ruleChecks(rules).filter((c) => c.on);
+  const checks = ruleChecks(rules).filter((c) => c.on && c.min > 0); // i turni extra non alzano il bracket: solo un avviso
   rules.ruleMin = Math.max(1, ...checks.map((c) => c.min));
   rules.reasons = checks.map((c) => c.text);
   return {
-    cards, unknown: cards.filter((c) => !c.found), factors, byHand, details, weights, pRaw, P, tier, rules,
-    declared: declaredBracket(tier, rules.ruleMin),
+    cards, unknown: cards.filter((c) => !c.found), factors, byHand, details, weights, pRaw, P, tier, edge: edgeOf(P), rules,
+    pending: details.S.mana == null, // il mana della simulazione non è ancora arrivato: S e P non valgono
   };
 }
 
-// La pill del bracket del mazzo contraddice il bracket da dichiarare? B1 e B2 hanno le stesse regole: tra loro nessun avviso.
-export const pillDisagrees = (pill, declared) => pill != null && (declared <= 2 ? pill > 2 : declared !== pill);
+// La pill del bracket del mazzo (a mano o dai Game Changer) sta sotto il bracket per regole? Dichiararlo più alto si può;
+// B1 e B2 hanno le stesse regole, quindi sotto il B3 nessun avviso.
+export const pillDisagrees = (pill, ruleMin) => pill != null && ruleMin > 2 && pill < ruleMin;
 
 // Una voce delle impostazioni (correzioni, mazzi): la toccata va in fondo, vuota si toglie, oltre max escono le più vecchie.
 export function withEntry(map, key, value, max) {

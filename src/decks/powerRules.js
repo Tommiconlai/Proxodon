@@ -84,26 +84,32 @@ export const WIN_LABEL = {
   combo2fast: 'Fast two-card combo', combo2: 'Two-card combo', combo3: 'Three-card combo', value: 'Value', combat: 'Combat',
 };
 
-// Fasce dell'indice: from = da quel valore in su, value = per il confronto con le regole, label = sul quadrante.
-// Una per bracket, scelte dall'utente il 16 dicembre 2026: B1 0-1, B2 1-3, B3 3-6, B4 6-8, B5 8-10.
+// Fasce dell'indice (spec proxodon-aggiornamento-calcolatore §3, 22 dicembre 2026, al posto di quelle del 16 dicembre):
+// sotto 4 B1-2, da 4 B3, da 5,5 B4, da 8,5 B5. Taratura provvisoria della nuova Velocità su sei mazzi: le soglie stanno
+// solo qui. from = da quel valore in su, value = il bracket più alto della fascia (per il confronto con le regole),
+// label = sul quadrante e nel verdetto.
 export const TIERS = [
-  { id: 'b1', name: 'B1', label: 'B1', from: 0, value: 1 },
-  { id: 'b2', name: 'B2', label: 'B2', from: 1, value: 2 },
-  { id: 'b3', name: 'B3', label: 'B3', from: 3, value: 3 },
-  { id: 'b4', name: 'B4', label: 'B4', from: 6, value: 4 },
-  { id: 'b5', name: 'B5', label: 'B5', from: 8, value: 5 },
+  { id: 'b12', name: 'B1-2', label: 'B1-2', from: 0, value: 2 },
+  { id: 'b3', name: 'B3', label: 'B3', from: 4, value: 3 },
+  { id: 'b4', name: 'B4', label: 'B4', from: 5.5, value: 4 },
+  { id: 'b5', name: 'B5', label: 'B5', from: 8.5, value: 5 },
 ];
-// Sul valore a due decimali, quello che si vede: un 2.996 mostrato 3.00 è già B3.
-export const tierOf = (p) => {
-  const v = Math.round(p * 100) / 100;
-  return TIERS.findLast((t) => v >= t.from);
+// Sul valore a due decimali, quello che si vede: un 3.996 mostrato 4.00 è già B3.
+const hundredths = (p) => Math.round(p * 100);
+export const tierOf = (p) => TIERS.findLast((t) => hundredths(p) >= hundredths(t.from));
+// Al confine: a meno di EDGE da una soglia (in centesimi, niente errori di virgola) → le due fasce, sennò null.
+const EDGE = 0.3;
+export const edgeOf = (p) => {
+  const i = TIERS.findIndex((t, k) => k > 0 && Math.abs(hundredths(p) - hundredths(t.from)) < hundredths(EDGE));
+  return i > 0 ? [TIERS[i - 1], TIERS[i]] : null;
 };
 
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : 's'}`;
 
 // Regole ufficiali: una riga per condizione, min = il bracket minimo se scatta, items = le carte che la fanno scattare.
-// Game Changer fino a 3 in B3 (nessuno fast mana), fino a 6 in B4 (al massimo 3 fast mana). Combo a due carte e più di
-// una carta con turni extra da B4, land denial di massa solo in B5. B1 e B2 hanno le stesse regole: le separa solo il gioco.
+// Game Changer fino a 3 in B3 (nessuno fast mana), fino a 6 in B4 (al massimo 3 fast mana). Combo a due carte da B4,
+// land denial di massa solo in B5. Turni extra (spec §5): fino al B3 conta l'intenzione di farne più di uno, che la lista
+// non mostra, quindi min 0: un avviso, il bracket non sale. B1 e B2 hanno le stesse regole: le separa solo il gioco.
 export const ruleChecks = ({ gameChangers, fastGameChangers, twoCardCombos, mld, extraTurns }) => [
   { id: 'gc', on: gameChangers.length > 0, min: gameChangers.length > 6 ? 5 : gameChangers.length > 3 ? 4 : 3,
     text: plural(gameChangers.length, 'Game Changer'), off: 'No Game Changers', items: gameChangers.map((c) => c.name) },
@@ -112,6 +118,6 @@ export const ruleChecks = ({ gameChangers, fastGameChangers, twoCardCombos, mld,
   { id: 'combo', on: twoCardCombos.length > 0, min: 4, text: plural(twoCardCombos.length, 'two-card combo'),
     off: 'No two-card combos', items: twoCardCombos.map((c) => c.cards.join(' + ')) },
   { id: 'mld', on: mld.length > 0, min: 5, text: 'Mass land denial', off: 'No mass land denial', items: mld.map((c) => c.name) },
-  { id: 'turns', on: extraTurns.length > 1, min: 4, text: plural(extraTurns.length, 'extra-turn card'), off: 'No multiple extra turns',
+  { id: 'turns', on: extraTurns.length > 0, min: 0, text: plural(extraTurns.length, 'extra-turn card'), off: 'No extra turns',
     items: extraTurns.map((c) => c.name) },
 ];
